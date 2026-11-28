@@ -112,10 +112,19 @@ fn project_slug(root: &Path) -> String {
         .find(|part| !part.is_empty())
         .unwrap_or("workspace")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let digest = Sha256::digest(normalized.as_bytes());
-    let hash: String = digest[..4].iter().map(|byte| format!("{byte:02x}")).collect();
+    let hash: String = digest[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{name}-{hash}")
 }
 
@@ -123,13 +132,17 @@ pub fn scope_path(scope: MemoryScope, root: &Path) -> Result<PathBuf> {
     let dir = memory_dir()?;
     Ok(match scope {
         MemoryScope::User => dir.join("user.md"),
-        MemoryScope::Project => dir.join("projects").join(format!("{}.md", project_slug(root))),
+        MemoryScope::Project => dir
+            .join("projects")
+            .join(format!("{}.md", project_slug(root))),
     })
 }
 
 fn entry_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"^\s*[-*]\s+(?:\[([A-Za-z0-9_-]{1,32})\]\s+)?(.+?)\s*$").unwrap())
+    PATTERN.get_or_init(|| {
+        Regex::new(r"^\s*[-*]\s+(?:\[([A-Za-z0-9_-]{1,32})\]\s+)?(.+?)\s*$").unwrap()
+    })
 }
 
 /// Entries of a memory file. Hand-written bullets without an id get a
@@ -150,7 +163,10 @@ pub fn parse_entries(text: &str) -> Vec<MemoryEntry> {
 
 fn text_id(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
-    digest[..3].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest[..3]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn header(scope: MemoryScope, root: &Path) -> String {
@@ -207,7 +223,10 @@ fn secret_reason(text: &str) -> Option<&'static str> {
     let patterns = PATTERNS.get_or_init(|| {
         [
             (r"\bsk-[A-Za-z0-9_-]{16,}", "an API key"),
-            (r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}", "a GitHub token"),
+            (
+                r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}",
+                "a GitHub token",
+            ),
             (r"\bAKIA[0-9A-Z]{16}\b", "an AWS access key"),
             (r"\bxox[abprs]-[A-Za-z0-9-]{10,}", "a Slack token"),
             (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "a private key"),
@@ -233,7 +252,9 @@ fn clean_text(text: &str) -> Result<String> {
         bail!("text is required");
     }
     if text.chars().count() > MAX_ENTRY_CHARS {
-        bail!("an entry holds one fact in at most {MAX_ENTRY_CHARS} characters; split or shorten it");
+        bail!(
+            "an entry holds one fact in at most {MAX_ENTRY_CHARS} characters; split or shorten it"
+        );
     }
     if let Some(reason) = secret_reason(&text) {
         bail!("refused: this looks like {reason}. Never store credentials in memory");
@@ -353,7 +374,9 @@ pub fn prompt_section(root: &Path, settings: &ToolSettings, writable: bool) -> O
         if settings.memory_auto_save {
             out.push_str("Save an entry when the user asks you to remember something, when they correct you on something that will matter again, or when you learn a stable, non-obvious fact worth knowing next time. ");
         } else {
-            out.push_str("Save an entry only when the user explicitly asks you to remember something. ");
+            out.push_str(
+                "Save an entry only when the user explicitly asks you to remember something. ",
+            );
         }
         out.push_str("Do not save what the code, the docs or git already record, the state of the current task, or anything secret. One short fact per entry. When an entry turns out wrong or outdated, update or remove it instead of adding a contradicting one. Changes apply from the next turn.\n");
     } else {
@@ -454,9 +477,7 @@ pub fn run_tool(root: &Path, settings: &ToolSettings, input: Value) -> ToolRunRe
         "add" => MemoryAction::Add,
         "update" => MemoryAction::Update,
         "remove" => MemoryAction::Remove,
-        other => {
-            return ToolRunResult::err(format!("unknown memory action `{other}`"), Vec::new())
-        }
+        other => return ToolRunResult::err(format!("unknown memory action `{other}`"), Vec::new()),
     };
     let Some(scope) = parsed.scope else {
         return ToolRunResult::err("scope is required (`user` or `project`)", Vec::new());
@@ -532,8 +553,22 @@ mod tests {
         std::env::set_var("SINEW_MEMORY_DIR", &dir);
         let root = Path::new("/work/app");
 
-        let added = apply(root, MemoryScope::Project, MemoryAction::Add, None, Some("Release by pushing a tag")).unwrap();
-        assert!(apply(root, MemoryScope::Project, MemoryAction::Add, None, Some("Release by pushing a tag")).is_err());
+        let added = apply(
+            root,
+            MemoryScope::Project,
+            MemoryAction::Add,
+            None,
+            Some("Release by pushing a tag"),
+        )
+        .unwrap();
+        assert!(apply(
+            root,
+            MemoryScope::Project,
+            MemoryAction::Add,
+            None,
+            Some("Release by pushing a tag")
+        )
+        .is_err());
         let updated = apply(
             root,
             MemoryScope::Project,
@@ -542,14 +577,34 @@ mod tests {
             Some("Release by pushing a vX.Y.Z tag"),
         )
         .unwrap();
-        assert_eq!(updated.previous.as_deref(), Some("Release by pushing a tag"));
-        assert_eq!(load(MemoryScope::Project, root)[0].text, "Release by pushing a vX.Y.Z tag");
+        assert_eq!(
+            updated.previous.as_deref(),
+            Some("Release by pushing a tag")
+        );
+        assert_eq!(
+            load(MemoryScope::Project, root)[0].text,
+            "Release by pushing a vX.Y.Z tag"
+        );
         assert!(load(MemoryScope::User, root).is_empty());
 
         // Undoing a removal puts the entry back under the same id.
-        let removed = apply(root, MemoryScope::Project, MemoryAction::Remove, Some(&added.id), None).unwrap();
+        let removed = apply(
+            root,
+            MemoryScope::Project,
+            MemoryAction::Remove,
+            Some(&added.id),
+            None,
+        )
+        .unwrap();
         assert!(load(MemoryScope::Project, root).is_empty());
-        apply(root, MemoryScope::Project, MemoryAction::Add, Some(&removed.id), Some(&removed.text)).unwrap();
+        apply(
+            root,
+            MemoryScope::Project,
+            MemoryAction::Add,
+            Some(&removed.id),
+            Some(&removed.text),
+        )
+        .unwrap();
         assert_eq!(load(MemoryScope::Project, root)[0].id, added.id);
 
         let mut settings = ToolSettings::default();

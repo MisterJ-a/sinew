@@ -75,9 +75,7 @@ impl BrowserTools {
             }
             Value::Object(properties)
         };
-        let object = |properties: Value, required: &[&str]| {
-            json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
-        };
+        let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
 
         let mut tools = vec![
             descriptor(
@@ -305,7 +303,9 @@ impl BrowserTools {
     pub async fn run(&self, name: &str, input: Value, scripts: bool) -> ToolRunResult {
         if !scripts && (name == tool_names::BROWSER_EVAL || name == tool_names::BROWSER_UPLOAD) {
             return ToolRunResult::err(
-                format!("{name} is disabled. The user can enable it in Settings → Tools → Browser."),
+                format!(
+                    "{name} is disabled. The user can enable it in Settings → Tools → Browser."
+                ),
                 Vec::new(),
             );
         }
@@ -379,10 +379,22 @@ impl BrowserTools {
         .map_err(|err| err.to_string())?;
         let mut report = after(session, &before, &self.workspace_id, Report::Navigation).await;
         let tab = session.active_mut().map_err(|err| err.to_string())?;
-        match snapshot::read(&tab.page, &mut tab.refs, Filter::Interactive, None, NAVIGATE_SNAPSHOT_CHARS).await {
+        match snapshot::read(
+            &tab.page,
+            &mut tab.refs,
+            Filter::Interactive,
+            None,
+            NAVIGATE_SNAPSHOT_CHARS,
+        )
+        .await
+        {
             Ok(snap) => {
                 report.push_str("\nInteractive elements:\n");
-                report.push_str(if snap.text.trim().is_empty() { "(none)\n" } else { &snap.text });
+                report.push_str(if snap.text.trim().is_empty() {
+                    "(none)\n"
+                } else {
+                    &snap.text
+                });
                 if snap.truncated {
                     report.push_str("… more: call browser_read_page or browser_find.\n");
                 }
@@ -413,11 +425,21 @@ impl BrowserTools {
             .max_chars
             .unwrap_or(snapshot::DEFAULT_MAX_CHARS)
             .clamp(1_000, snapshot::HARD_MAX_CHARS);
-        let snap = snapshot::read(&tab.page, &mut tab.refs, filter, input.reference.as_deref(), max_chars)
-            .await
-            .map_err(|err| err.to_string())?;
+        let snap = snapshot::read(
+            &tab.page,
+            &mut tab.refs,
+            filter,
+            input.reference.as_deref(),
+            max_chars,
+        )
+        .await
+        .map_err(|err| err.to_string())?;
         let mut out = format!("Page: {} — {}\n", tab.title().await, tab.url().await);
-        out.push_str(if snap.text.trim().is_empty() { "(nothing readable)\n" } else { &snap.text });
+        out.push_str(if snap.text.trim().is_empty() {
+            "(nothing readable)\n"
+        } else {
+            &snap.text
+        });
         if snap.truncated {
             out.push_str(&format!(
                 "… truncated at {max_chars} characters. Read part of the page with `ref`, use filter \"interactive\", or browser_find.\n"
@@ -447,7 +469,10 @@ impl BrowserTools {
         }
         let mut out = format!("{} match(es) for \"{}\":\n", matches.len(), input.query);
         for entry in matches {
-            out.push_str(&format!("{} \"{}\" [{}]", entry.role, entry.name, entry.reference));
+            out.push_str(&format!(
+                "{} \"{}\" [{}]",
+                entry.role, entry.name, entry.reference
+            ));
             if !entry.value.is_empty() && entry.value != entry.name {
                 out.push_str(&format!(" value=\"{}\"", entry.value));
             }
@@ -469,10 +494,20 @@ impl BrowserTools {
         let session = session_mut(&mut sessions, &self.workspace_id)?;
         session.sync_tabs().await;
         let tab = session.active().map_err(|err| err.to_string())?;
-        let text = snapshot::text(&tab.page, input.max_chars.unwrap_or(TEXT_DEFAULT_CHARS).clamp(500, 100_000))
-            .await
-            .map_err(|err| err.to_string())?;
-        Ok(format!("Page: {} — {}\n\n{text}", tab.title().await, tab.url().await))
+        let text = snapshot::text(
+            &tab.page,
+            input
+                .max_chars
+                .unwrap_or(TEXT_DEFAULT_CHARS)
+                .clamp(500, 100_000),
+        )
+        .await
+        .map_err(|err| err.to_string())?;
+        Ok(format!(
+            "Page: {} — {}\n\n{text}",
+            tab.title().await,
+            tab.url().await
+        ))
     }
 
     async fn run_screenshot(&self, input: Value) -> ToolRunResult {
@@ -546,12 +581,24 @@ impl BrowserTools {
             _ => Button::Left,
         };
         let page = &session.active().map_err(|err| err.to_string())?.page;
-        let (x, y) = input::point_of(page, target, true).await.map_err(|err| err.to_string())?;
-        input::click(page, x, y, button, input.clicks.unwrap_or(1), input::modifier_bits(&input.modifiers))
+        let (x, y) = input::point_of(page, target, true)
             .await
             .map_err(|err| err.to_string())?;
+        input::click(
+            page,
+            x,
+            y,
+            button,
+            input.clicks.unwrap_or(1),
+            input::modifier_bits(&input.modifiers),
+        )
+        .await
+        .map_err(|err| err.to_string())?;
         let what = describe_target(input.reference.as_deref(), (x, y));
-        Ok(format!("Clicked {what}.\n{}", after(session, &before, &self.workspace_id, Report::Changes).await))
+        Ok(format!(
+            "Clicked {what}.\n{}",
+            after(session, &before, &self.workspace_id, Report::Changes).await
+        ))
     }
 
     async fn run_type(&self, input: Value) -> Result<String, String> {
@@ -579,7 +626,9 @@ impl BrowserTools {
             .await
             .map_err(|err| err.to_string())?;
         if input.submit {
-            input::keys(page, "Enter").await.map_err(|err| err.to_string())?;
+            input::keys(page, "Enter")
+                .await
+                .map_err(|err| err.to_string())?;
         }
         let into = input
             .reference
@@ -589,7 +638,11 @@ impl BrowserTools {
         Ok(format!(
             "Typed {} character(s){into}{}.\n{}",
             input.text.chars().count(),
-            if input.submit { " and pressed Enter" } else { "" },
+            if input.submit {
+                " and pressed Enter"
+            } else {
+                ""
+            },
             after(session, &before, &self.workspace_id, Report::Edits).await
         ))
     }
@@ -605,7 +658,9 @@ impl BrowserTools {
         session.sync_tabs().await;
         let before = Before::capture(session).await;
         let page = &session.active().map_err(|err| err.to_string())?.page;
-        input::keys(page, &input.keys).await.map_err(|err| err.to_string())?;
+        input::keys(page, &input.keys)
+            .await
+            .map_err(|err| err.to_string())?;
         Ok(format!(
             "Pressed {}.\n{}",
             input.keys,
@@ -651,8 +706,12 @@ impl BrowserTools {
         let target = resolve_target(session, input.reference.as_deref(), input.coordinate).await?;
         let before = Before::capture(session).await;
         let page = &session.active().map_err(|err| err.to_string())?.page;
-        let (x, y) = input::point_of(page, target, false).await.map_err(|err| err.to_string())?;
-        input::hover(page, x, y).await.map_err(|err| err.to_string())?;
+        let (x, y) = input::point_of(page, target, false)
+            .await
+            .map_err(|err| err.to_string())?;
+        input::hover(page, x, y)
+            .await
+            .map_err(|err| err.to_string())?;
         Ok(format!(
             "Hovering {}.\n{}",
             describe_target(input.reference.as_deref(), (x, y)),
@@ -676,7 +735,9 @@ impl BrowserTools {
         let (width, height) = session.viewport();
         let target = match (&input.reference, input.coordinate) {
             (None, None) => Target::Point(f64::from(width) / 2.0, f64::from(height) / 2.0),
-            (reference, coordinate) => resolve_target(session, reference.as_deref(), coordinate).await?,
+            (reference, coordinate) => {
+                resolve_target(session, reference.as_deref(), coordinate).await?
+            }
         };
         let before = Before::capture(session).await;
         let page = &session.active().map_err(|err| err.to_string())?.page;
@@ -684,14 +745,18 @@ impl BrowserTools {
             let Target::Node(_) = target else {
                 return Err("give a direction, or a ref to scroll into view".into());
             };
-            input::point_of(page, target, false).await.map_err(|err| err.to_string())?;
+            input::point_of(page, target, false)
+                .await
+                .map_err(|err| err.to_string())?;
             return Ok(format!(
                 "Scrolled {} into view.\n{}",
                 input.reference.unwrap_or_default(),
                 after(session, &before, &self.workspace_id, Report::Changes).await
             ));
         };
-        let (x, y) = input::point_of(page, target, false).await.map_err(|err| err.to_string())?;
+        let (x, y) = input::point_of(page, target, false)
+            .await
+            .map_err(|err| err.to_string())?;
         let ticks = f64::from(input.amount.unwrap_or(3).clamp(1, 30)) * 100.0;
         let (dx, dy) = match direction {
             "up" => (0.0, -ticks),
@@ -699,14 +764,18 @@ impl BrowserTools {
             "right" => (ticks, 0.0),
             _ => (0.0, ticks),
         };
-        input::wheel(page, x, y, dx, dy).await.map_err(|err| err.to_string())?;
+        input::wheel(page, x, y, dx, dy)
+            .await
+            .map_err(|err| err.to_string())?;
         let position = session
             .eval("[Math.round(scrollX), Math.round(scrollY), document.documentElement.scrollHeight - innerHeight]")
             .await
             .unwrap_or(Value::Null);
         Ok(format!(
             "Scrolled {direction}. Page scroll: x={} y={} (max y {}).\n{}",
-            position[0], position[1], position[2],
+            position[0],
+            position[1],
+            position[2],
             after(session, &before, &self.workspace_id, Report::Changes).await
         ))
     }
@@ -723,16 +792,26 @@ impl BrowserTools {
         let mut sessions = self.sessions.0.lock().await;
         let session = session_mut(&mut sessions, &self.workspace_id)?;
         session.sync_tabs().await;
-        let from = resolve_target(session, input.from_ref.as_deref(), input.from_coordinate).await?;
+        let from =
+            resolve_target(session, input.from_ref.as_deref(), input.from_coordinate).await?;
         let to = resolve_target(session, input.to_ref.as_deref(), input.to_coordinate).await?;
         let before = Before::capture(session).await;
         let page = &session.active().map_err(|err| err.to_string())?.page;
-        let from = input::point_of(page, from, true).await.map_err(|err| err.to_string())?;
-        let to = input::point_of(page, to, false).await.map_err(|err| err.to_string())?;
-        input::drag(page, from, to).await.map_err(|err| err.to_string())?;
+        let from = input::point_of(page, from, true)
+            .await
+            .map_err(|err| err.to_string())?;
+        let to = input::point_of(page, to, false)
+            .await
+            .map_err(|err| err.to_string())?;
+        input::drag(page, from, to)
+            .await
+            .map_err(|err| err.to_string())?;
         Ok(format!(
             "Dragged from ({:.0}, {:.0}) to ({:.0}, {:.0}).\n{}",
-            from.0, from.1, to.0, to.1,
+            from.0,
+            from.1,
+            to.0,
+            to.1,
             after(session, &before, &self.workspace_id, Report::Changes).await
         ))
     }
@@ -745,7 +824,10 @@ impl BrowserTools {
             seconds: Option<f64>,
         }
         let input: Input = parse(input)?;
-        let limit = input.seconds.unwrap_or(WAIT_DEFAULT_SECS).clamp(0.0, WAIT_MAX_SECS);
+        let limit = input
+            .seconds
+            .unwrap_or(WAIT_DEFAULT_SECS)
+            .clamp(0.0, WAIT_MAX_SECS);
         if input.text.is_none() && input.ref_gone.is_none() {
             tokio::time::sleep(std::time::Duration::from_secs_f64(limit)).await;
             return Ok(format!("Waited {limit}s."));
@@ -759,7 +841,10 @@ impl BrowserTools {
                 if let Some(text) = &input.text {
                     let found = sinew_browser_eval(
                         session,
-                        &format!("(document.body && document.body.innerText || '').includes({})", json!(text)),
+                        &format!(
+                            "(document.body && document.body.innerText || '').includes({})",
+                            json!(text)
+                        ),
                     )
                     .await;
                     if found == Value::Bool(true) {
@@ -777,7 +862,9 @@ impl BrowserTools {
                 }
             }
             if std::time::Instant::now() >= deadline {
-                return Err(format!("Still waiting after {limit}s; the condition did not happen."));
+                return Err(format!(
+                    "Still waiting after {limit}s; the condition did not happen."
+                ));
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
@@ -799,10 +886,19 @@ impl BrowserTools {
             "list" => {}
             "new" => {
                 let url = input.url.as_deref().map(normalize_url).transpose()?;
-                session.new_tab(url.as_deref()).await.map_err(|err| err.to_string())?;
+                session
+                    .new_tab(url.as_deref())
+                    .await
+                    .map_err(|err| err.to_string())?;
             }
-            "switch" => session.switch_tab(&need_id()?).await.map_err(|err| err.to_string())?,
-            "close" => session.close_tab(&need_id()?).await.map_err(|err| err.to_string())?,
+            "switch" => session
+                .switch_tab(&need_id()?)
+                .await
+                .map_err(|err| err.to_string())?,
+            "close" => session
+                .close_tab(&need_id()?)
+                .await
+                .map_err(|err| err.to_string())?,
             other => return Err(format!("unknown action {other}")),
         }
         let mut out = String::new();
@@ -886,14 +982,22 @@ impl BrowserTools {
                 }
                 out.push('\n');
             }
-            out.push_str(&format!("\nRequest headers:\n{}", headers(&entry.request_headers)));
+            out.push_str(&format!(
+                "\nRequest headers:\n{}",
+                headers(&entry.request_headers)
+            ));
             if let Some(body) = entry.post_data.as_deref().filter(|body| !body.is_empty()) {
                 out.push_str(&format!("\nRequest body:\n{}\n", clip(body, BODY_LIMIT)));
             }
-            out.push_str(&format!("\nResponse headers:\n{}", headers(&entry.response_headers)));
+            out.push_str(&format!(
+                "\nResponse headers:\n{}",
+                headers(&entry.response_headers)
+            ));
             if entry.status.is_some() && entry.failed.is_none() {
                 match observe::response_body(&tab.page, &entry).await {
-                    Ok(body) => out.push_str(&format!("\nResponse body:\n{}\n", clip(&body, BODY_LIMIT))),
+                    Ok(body) => {
+                        out.push_str(&format!("\nResponse body:\n{}\n", clip(&body, BODY_LIMIT)))
+                    }
                     Err(reason) => out.push_str(&format!("\nResponse body: {reason}\n")),
                 }
             }
@@ -951,12 +1055,17 @@ impl BrowserTools {
         let mut sessions = self.sessions.0.lock().await;
         let session = session_mut(&mut sessions, &self.workspace_id)?;
         if input.reload {
-            session.history("reload").await.map_err(|err| err.to_string())?;
+            session
+                .history("reload")
+                .await
+                .map_err(|err| err.to_string())?;
             // LCP and late layout shifts land after the load settles.
             tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
         }
         let tab = session.active().map_err(|err| err.to_string())?;
-        let metrics = observe::performance(&tab.page).await.map_err(|err| err.to_string())?;
+        let metrics = observe::performance(&tab.page)
+            .await
+            .map_err(|err| err.to_string())?;
         let ms = |key: &str| {
             metrics[key]
                 .as_i64()
@@ -974,8 +1083,14 @@ impl BrowserTools {
         let lcp = &metrics["lcp"];
         out.push_str(&format!(
             "LCP {}{} (good ≤ 2500 ms)\n",
-            lcp["ms"].as_i64().map(|value| format!("{value} ms")).unwrap_or_else(|| "n/a".into()),
-            lcp["element"].as_str().map(|el| format!(" on {el}")).unwrap_or_default()
+            lcp["ms"]
+                .as_i64()
+                .map(|value| format!("{value} ms"))
+                .unwrap_or_else(|| "n/a".into()),
+            lcp["element"]
+                .as_str()
+                .map(|el| format!(" on {el}"))
+                .unwrap_or_default()
         ));
         out.push_str(&format!("CLS {} (good ≤ 0.1)\n", metrics["cls"]));
         out.push_str(&format!(
@@ -986,7 +1101,10 @@ impl BrowserTools {
             "Long tasks: {} ({} ms blocking) · {} requests · {} KB transferred\n",
             metrics["longTasks"], metrics["longTaskMs"], metrics["requests"], metrics["transferKb"]
         ));
-        if let Some(slowest) = metrics["slowest"].as_array().filter(|list| !list.is_empty()) {
+        if let Some(slowest) = metrics["slowest"]
+            .as_array()
+            .filter(|list| !list.is_empty())
+        {
             out.push_str("Slowest requests:\n");
             for resource in slowest {
                 out.push_str(&format!(
@@ -1016,7 +1134,11 @@ impl BrowserTools {
             .await
             .map_err(|err| err.to_string())?;
         let (width, height) = session.viewport();
-        let _ = session.active().map_err(|err| err.to_string())?.settle().await;
+        let _ = session
+            .active()
+            .map_err(|err| err.to_string())?
+            .settle()
+            .await;
         Ok(format!("Viewport is now {width}×{height}."))
     }
 
@@ -1034,9 +1156,12 @@ impl BrowserTools {
         if input.action == "start" {
             let page = {
                 let mut sessions = self.sessions.0.lock().await;
-                match session_mut(&mut sessions, &self.workspace_id)
-                    .and_then(|session| session.active().map(|tab| tab.page.clone()).map_err(|err| err.to_string()))
-                {
+                match session_mut(&mut sessions, &self.workspace_id).and_then(|session| {
+                    session
+                        .active()
+                        .map(|tab| tab.page.clone())
+                        .map_err(|err| err.to_string())
+                }) {
                     Ok(page) => page,
                     Err(err) => return ToolRunResult::err(err, Vec::new()),
                 }
@@ -1044,21 +1169,29 @@ impl BrowserTools {
             let fps = input.fps.unwrap_or(4).clamp(1, 10);
             let max = input.max_duration_s.unwrap_or(30).clamp(1, 120);
             *self.recording.lock().await = Some(RecordingHandle::start(page, fps, max));
-            return ToolRunResult::ok(format!("Recording at {fps} fps (max {max}s). Call again with \"stop\"."), Vec::new());
+            return ToolRunResult::ok(
+                format!("Recording at {fps} fps (max {max}s). Call again with \"stop\"."),
+                Vec::new(),
+            );
         }
         let Some(handle) = self.recording.lock().await.take() else {
             return ToolRunResult::err("No recording in progress.", Vec::new());
         };
         match handle.stop("gif").await {
-            Ok((bytes, media_type, frames, duration_ms)) if frames > 0 => ToolRunResult::ok_with_images(
-                format!("{frames} frames · {duration_ms} ms · {} KB", bytes.len() / 1024),
-                vec![ToolRunImage {
-                    media_type: media_type.into(),
-                    data: gif_to_base64(&bytes),
-                    path: save_capture(&self.workspace_id, &bytes, "gif"),
-                }],
-                Vec::new(),
-            ),
+            Ok((bytes, media_type, frames, duration_ms)) if frames > 0 => {
+                ToolRunResult::ok_with_images(
+                    format!(
+                        "{frames} frames · {duration_ms} ms · {} KB",
+                        bytes.len() / 1024
+                    ),
+                    vec![ToolRunImage {
+                        media_type: media_type.into(),
+                        data: gif_to_base64(&bytes),
+                        path: save_capture(&self.workspace_id, &bytes, "gif"),
+                    }],
+                    Vec::new(),
+                )
+            }
             Ok(_) => ToolRunResult::err("The recording captured no frames.", Vec::new()),
             Err(err) => ToolRunResult::err(err.to_string(), Vec::new()),
         }
@@ -1082,7 +1215,10 @@ impl BrowserTools {
         let input: Input = parse(input)?;
         let mut sessions = self.sessions.0.lock().await;
         let session = session_mut(&mut sessions, &self.workspace_id)?;
-        let value = session.eval(&input.expression).await.map_err(|err| err.to_string())?;
+        let value = session
+            .eval(&input.expression)
+            .await
+            .map_err(|err| err.to_string())?;
         let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
         Ok(clip(&text, EVAL_OUTPUT_LIMIT))
     }
@@ -1103,14 +1239,24 @@ impl BrowserTools {
             if !full.starts_with(&root) || !full.is_file() {
                 return Err(format!("{path} is not a file inside the project"));
             }
-            files.push(full.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+            files.push(
+                full.to_string_lossy()
+                    .trim_start_matches(r"\\?\")
+                    .to_string(),
+            );
         }
         let mut sessions = self.sessions.0.lock().await;
         let session = session_mut(&mut sessions, &self.workspace_id)?;
         let node = resolve_ref(session, &input.reference).await?;
         let page = &session.active().map_err(|err| err.to_string())?.page;
-        input::upload(page, node, &files).await.map_err(|err| err.to_string())?;
-        Ok(format!("{} file(s) set on {}.", files.len(), input.reference))
+        input::upload(page, node, &files)
+            .await
+            .map_err(|err| err.to_string())?;
+        Ok(format!(
+            "{} file(s) set on {}.",
+            files.len(),
+            input.reference
+        ))
     }
 }
 
@@ -1127,9 +1273,19 @@ struct Before {
 impl Before {
     async fn capture(session: &BrowserSession) -> Self {
         let Ok(tab) = session.active() else {
-            return Self { url: String::new(), document: Value::Null, console_mark: 0, clock: 0.0, tabs: 0 };
+            return Self {
+                url: String::new(),
+                document: Value::Null,
+                console_mark: 0,
+                clock: 0.0,
+                tabs: 0,
+            };
         };
-        let state = sinew_browser_eval(session, "[location.href, performance.timeOrigin, performance.now()]").await;
+        let state = sinew_browser_eval(
+            session,
+            "[location.href, performance.timeOrigin, performance.now()]",
+        )
+        .await;
         Self {
             url: state[0].as_str().unwrap_or_default().to_string(),
             document: state[1].clone(),
@@ -1152,7 +1308,12 @@ enum Report {
 
 /// What an action did: settles the page, then reports navigation, new
 /// tabs, whether the page changed, and new console errors.
-async fn after(session: &mut BrowserSession, before: &Before, workspace: &str, report: Report) -> String {
+async fn after(
+    session: &mut BrowserSession,
+    before: &Before,
+    workspace: &str,
+    report: Report,
+) -> String {
     if report != Report::Navigation {
         if let Ok(tab) = session.active() {
             let _ = tab.settle().await;
@@ -1192,7 +1353,9 @@ async fn after(session: &mut BrowserSession, before: &Before, workspace: &str, r
     if state[4].as_bool().unwrap_or(false) {
         out.push_str(BOT_CHECK_NOTE);
     }
-    if session.tab_count() > 1 && before.tabs != session.tab_count() || session.tab_count() > 1 && opened_tab {
+    if session.tab_count() > 1 && before.tabs != session.tab_count()
+        || session.tab_count() > 1 && opened_tab
+    {
         out.push_str(&format!("Tabs:\n{}", session.tab_list().await));
     }
     let messages: Vec<ConsoleEntry> = tab
@@ -1200,7 +1363,10 @@ async fn after(session: &mut BrowserSession, before: &Before, workspace: &str, r
         .console_since(before.console_mark)
         .await
         .into_iter()
-        .filter(|entry| matches!(entry.level.as_str(), "error" | "exception") || entry.text.contains("dialog auto-accepted"))
+        .filter(|entry| {
+            matches!(entry.level.as_str(), "error" | "exception")
+                || entry.text.contains("dialog auto-accepted")
+        })
         .collect();
     if !messages.is_empty() {
         out.push_str(&format!("Console ({} new):\n", messages.len()));
@@ -1240,7 +1406,10 @@ fn session_mut<'a>(
 
 async fn resolve_ref(session: &BrowserSession, reference: &str) -> Result<i64, String> {
     let tab = session.active().map_err(|err| err.to_string())?;
-    tab.refs.resolve(&tab.page, reference).await.map_err(|err| err.to_string())
+    tab.refs
+        .resolve(&tab.page, reference)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 async fn resolve_target(
@@ -1284,11 +1453,18 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         if scheme == "http" || scheme == "https" {
             return Ok(raw.into());
         }
-        return Err(format!("{scheme}: URLs are not allowed; only http and https"));
+        return Err(format!(
+            "{scheme}: URLs are not allowed; only http and https"
+        ));
     }
     if let Some((scheme, _)) = lower.split_once(':') {
-        if !scheme.contains('.') && !scheme.chars().all(|c| c.is_ascii_digit()) && !is_local_host(scheme) {
-            return Err(format!("{scheme}: URLs are not allowed; only http and https"));
+        if !scheme.contains('.')
+            && !scheme.chars().all(|c| c.is_ascii_digit())
+            && !is_local_host(scheme)
+        {
+            return Err(format!(
+                "{scheme}: URLs are not allowed; only http and https"
+            ));
         }
     }
     let host = lower.split(['/', ':']).next().unwrap_or("");
@@ -1322,7 +1498,8 @@ fn map_frame(frame: &str, workspace: &str) -> String {
         Some(at) if frame.ends_with(')') => (&frame[..at + 2], &frame[at + 2..frame.len() - 1]),
         _ => ("", frame),
     };
-    let mapped = map_location(location, Path::new(workspace)).unwrap_or_else(|| location.to_string());
+    let mapped =
+        map_location(location, Path::new(workspace)).unwrap_or_else(|| location.to_string());
     if prefix.is_empty() {
         mapped
     } else {
@@ -1386,7 +1563,9 @@ fn headers(value: &Value) -> String {
     let mut out = String::new();
     for (name, value) in map {
         let lower = name.to_lowercase();
-        let secret = SECRET_HEADERS.contains(&lower.as_str()) || lower.contains("token") || lower.contains("secret");
+        let secret = SECRET_HEADERS.contains(&lower.as_str())
+            || lower.contains("token")
+            || lower.contains("secret");
         let shown = if secret {
             "[hidden]".to_string()
         } else {
@@ -1428,7 +1607,8 @@ fn save_capture(workspace_id: &str, bytes: &[u8], extension: &str) -> Option<Str
         .as_millis();
     let path = dir.join(format!("{millis}.{extension}"));
     std::fs::write(&path, bytes).ok()?;
-    path.to_str().map(|path| path.trim_start_matches(r"\\?\").to_string())
+    path.to_str()
+        .map(|path| path.trim_start_matches(r"\\?\").to_string())
 }
 
 fn descriptor(name: &str, description: &str, input_schema: Value) -> ToolDescriptor {
@@ -1445,10 +1625,19 @@ mod tests {
 
     #[test]
     fn urls_are_limited_to_the_web() {
-        assert_eq!(normalize_url("localhost:5173").unwrap(), "http://localhost:5173");
-        assert_eq!(normalize_url("example.com/a").unwrap(), "https://example.com/a");
+        assert_eq!(
+            normalize_url("localhost:5173").unwrap(),
+            "http://localhost:5173"
+        );
+        assert_eq!(
+            normalize_url("example.com/a").unwrap(),
+            "https://example.com/a"
+        );
         assert_eq!(normalize_url("https://x.dev").unwrap(), "https://x.dev");
-        assert_eq!(normalize_url("127.0.0.1:3000").unwrap(), "http://127.0.0.1:3000");
+        assert_eq!(
+            normalize_url("127.0.0.1:3000").unwrap(),
+            "http://127.0.0.1:3000"
+        );
         assert!(normalize_url("javascript:alert(1)").is_err());
         assert!(normalize_url("file:///etc/passwd").is_err());
         assert!(normalize_url("data:text/html,hi").is_err());
@@ -1461,7 +1650,10 @@ mod tests {
         std::fs::write(dir.join("src/App.tsx"), "x").unwrap();
         let workspace = dir.to_string_lossy().to_string();
         assert_eq!(
-            map_frame("render (http://localhost:5173/src/App.tsx?t=17:12:5)", &workspace),
+            map_frame(
+                "render (http://localhost:5173/src/App.tsx?t=17:12:5)",
+                &workspace
+            ),
             "render (src/App.tsx:12:5)"
         );
         assert_eq!(
@@ -1505,13 +1697,16 @@ mod tests {
 </script>
 </body></html>"#;
 
-        const CHALLENGE: &str = "<!doctype html><title>Just a moment...</title><div class=\"cf-turnstile\"></div>";
+        const CHALLENGE: &str =
+            "<!doctype html><title>Just a moment...</title><div class=\"cf-turnstile\"></div>";
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
             loop {
-                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
                 tokio::spawn(async move {
                     let mut buf = [0u8; 4096];
                     let n = socket.read(&mut buf).await.unwrap_or(0);
@@ -1519,7 +1714,11 @@ mod tests {
                     let (status, body, kind) = if request.starts_with("GET /challenge") {
                         ("200 OK", CHALLENGE, "text/html")
                     } else if request.starts_with("GET /api/fail") {
-                        ("500 Internal Server Error", "{\"error\":\"nope\"}", "application/json")
+                        (
+                            "500 Internal Server Error",
+                            "{\"error\":\"nope\"}",
+                            "application/json",
+                        )
                     } else if request.starts_with("GET / ") {
                         ("200 OK", FIXTURE, "text/html")
                     } else {
@@ -1534,9 +1733,13 @@ mod tests {
             }
         });
 
-        let workspace = std::env::temp_dir().join(format!("sinew-browser-e2e-{}", std::process::id()));
+        let workspace =
+            std::env::temp_dir().join(format!("sinew-browser-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&workspace).unwrap();
-        let tools = BrowserTools::new(workspace.to_string_lossy().into_owned(), BrowserSessions::new());
+        let tools = BrowserTools::new(
+            workspace.to_string_lossy().into_owned(),
+            BrowserSessions::new(),
+        );
         let run = |name: &'static str, input: Value| {
             let tools = &tools;
             async move {
@@ -1546,17 +1749,32 @@ mod tests {
             }
         };
 
-        let opened = run(tool_names::BROWSER_NAVIGATE, json!({ "url": format!("127.0.0.1:{port}"), "headless": true })).await;
+        let opened = run(
+            tool_names::BROWSER_NAVIGATE,
+            json!({ "url": format!("127.0.0.1:{port}"), "headless": true }),
+        )
+        .await;
         assert!(!opened.is_error, "{}", opened.content);
-        assert!(opened.content.contains("button \"Send\" [ref_"), "{}", opened.content);
+        assert!(
+            opened.content.contains("button \"Send\" [ref_"),
+            "{}",
+            opened.content
+        );
 
         assert!(!opened.content.contains("anti-bot"), "{}", opened.content);
 
         let page = run(tool_names::BROWSER_READ_PAGE, json!({})).await;
-        assert!(page.content.contains("heading \"Sinew fixture\""), "{}", page.content);
+        assert!(
+            page.content.contains("heading \"Sinew fixture\""),
+            "{}",
+            page.content
+        );
 
         let reference = |text: &str, label: &str| -> String {
-            let line = text.lines().find(|line| line.contains(label)).unwrap_or_else(|| panic!("no {label} in {text}"));
+            let line = text
+                .lines()
+                .find(|line| line.contains(label))
+                .unwrap_or_else(|| panic!("no {label} in {text}"));
             let start = line.rfind("[ref_").unwrap() + 1;
             let end = start + line[start..].find(']').unwrap();
             line[start..end].to_string()
@@ -1568,29 +1786,70 @@ mod tests {
         let terms = reference(&page.content, "Accept terms");
         let covered = reference(&page.content, "Hidden behind");
 
-        let typed = run(tool_names::BROWSER_TYPE, json!({ "ref": email, "text": "ada@example.com" })).await;
+        let typed = run(
+            tool_names::BROWSER_TYPE,
+            json!({ "ref": email, "text": "ada@example.com" }),
+        )
+        .await;
         assert!(!typed.is_error, "{}", typed.content);
-        let selected = run(tool_names::BROWSER_FORM_INPUT, json!({ "ref": plan, "value": "Pro" })).await;
-        assert!(selected.content.contains("selected Pro"), "{}", selected.content);
-        let checked = run(tool_names::BROWSER_FORM_INPUT, json!({ "ref": terms, "value": true })).await;
+        let selected = run(
+            tool_names::BROWSER_FORM_INPUT,
+            json!({ "ref": plan, "value": "Pro" }),
+        )
+        .await;
+        assert!(
+            selected.content.contains("selected Pro"),
+            "{}",
+            selected.content
+        );
+        let checked = run(
+            tool_names::BROWSER_FORM_INPUT,
+            json!({ "ref": terms, "value": true }),
+        )
+        .await;
         assert!(checked.content.contains("checked"), "{}", checked.content);
 
         let clicked = run(tool_names::BROWSER_CLICK, json!({ "ref": send })).await;
         assert!(!clicked.is_error, "{}", clicked.content);
-        assert!(clicked.content.contains("The page updated"), "{}", clicked.content);
-        assert!(clicked.content.contains("boom from fixture"), "{}", clicked.content);
+        assert!(
+            clicked.content.contains("The page updated"),
+            "{}",
+            clicked.content
+        );
+        assert!(
+            clicked.content.contains("boom from fixture"),
+            "{}",
+            clicked.content
+        );
         let text = run(tool_names::BROWSER_GET_TEXT, json!({})).await;
-        assert!(text.content.contains("Hello ada@example.com on pro (terms)"), "{}", text.content);
+        assert!(
+            text.content
+                .contains("Hello ada@example.com on pro (terms)"),
+            "{}",
+            text.content
+        );
 
         let blocked = run(tool_names::BROWSER_CLICK, json!({ "ref": covered })).await;
-        assert!(blocked.is_error && blocked.content.contains("covered by div#overlay"), "{}", blocked.content);
+        assert!(
+            blocked.is_error && blocked.content.contains("covered by div#overlay"),
+            "{}",
+            blocked.content
+        );
 
         let network = run(tool_names::BROWSER_NETWORK, json!({ "failed_only": true })).await;
         assert!(network.content.contains("500"), "{}", network.content);
         let console = run(tool_names::BROWSER_CONSOLE, json!({ "level": "error" })).await;
-        assert!(console.content.contains("boom from fixture"), "{}", console.content);
+        assert!(
+            console.content.contains("boom from fixture"),
+            "{}",
+            console.content
+        );
         let performance = run(tool_names::BROWSER_PERFORMANCE, json!({})).await;
-        assert!(performance.content.contains("TTFB"), "{}", performance.content);
+        assert!(
+            performance.content.contains("TTFB"),
+            "{}",
+            performance.content
+        );
 
         let keys = run(tool_names::BROWSER_KEY, json!({ "keys": "ctrl+a Escape" })).await;
         assert!(!keys.is_error, "{}", keys.content);
@@ -1600,19 +1859,35 @@ mod tests {
         let link = reference(&page.content, "Open a copy");
         let popup = run(tool_names::BROWSER_CLICK, json!({ "ref": link })).await;
         assert!(popup.content.contains("new tab tab_2"), "{}", popup.content);
-        let tabs = run(tool_names::BROWSER_TABS, json!({ "action": "switch", "tab_id": "tab_1" })).await;
+        let tabs = run(
+            tool_names::BROWSER_TABS,
+            json!({ "action": "switch", "tab_id": "tab_1" }),
+        )
+        .await;
         assert!(tabs.content.contains("tab_1 (active)"), "{}", tabs.content);
 
         let reloaded = run(tool_names::BROWSER_NAVIGATE, json!({ "url": "reload" })).await;
         assert!(!reloaded.is_error, "{}", reloaded.content);
         let stale = run(tool_names::BROWSER_CLICK, json!({ "ref": send })).await;
-        assert!(stale.is_error && stale.content.contains("stale"), "{}", stale.content);
+        assert!(
+            stale.is_error && stale.content.contains("stale"),
+            "{}",
+            stale.content
+        );
 
         let disabled = run(tool_names::BROWSER_EVAL, json!({ "expression": "1" })).await;
         assert!(disabled.is_error, "{}", disabled.content);
 
-        let challenge = run(tool_names::BROWSER_NAVIGATE, json!({ "url": format!("127.0.0.1:{port}/challenge") })).await;
-        assert!(challenge.content.contains("anti-bot verification"), "{}", challenge.content);
+        let challenge = run(
+            tool_names::BROWSER_NAVIGATE,
+            json!({ "url": format!("127.0.0.1:{port}/challenge") }),
+        )
+        .await;
+        assert!(
+            challenge.content.contains("anti-bot verification"),
+            "{}",
+            challenge.content
+        );
         run(tool_names::BROWSER_CLOSE, json!({})).await;
         let _ = std::fs::remove_dir_all(workspace);
     }
@@ -1626,11 +1901,18 @@ mod tests {
             return;
         };
         let query = std::env::var("SINEW_BROWSER_FIND").unwrap_or_else(|_| "search".into());
-        let workspace = std::env::temp_dir().join(format!("sinew-browser-live-{}", std::process::id()));
+        let workspace =
+            std::env::temp_dir().join(format!("sinew-browser-live-{}", std::process::id()));
         std::fs::create_dir_all(&workspace).unwrap();
-        let tools = BrowserTools::new(workspace.to_string_lossy().into_owned(), BrowserSessions::new());
+        let tools = BrowserTools::new(
+            workspace.to_string_lossy().into_owned(),
+            BrowserSessions::new(),
+        );
         for (name, input) in [
-            (tool_names::BROWSER_NAVIGATE, json!({ "url": url, "headless": true })),
+            (
+                tool_names::BROWSER_NAVIGATE,
+                json!({ "url": url, "headless": true }),
+            ),
             (tool_names::BROWSER_READ_PAGE, json!({})),
             (tool_names::BROWSER_FIND, json!({ "query": query })),
             (tool_names::BROWSER_CONSOLE, json!({ "level": "warning" })),
@@ -1652,7 +1934,9 @@ mod tests {
 
     #[test]
     fn secret_headers_are_hidden() {
-        let shown = headers(&json!({ "Authorization": "Bearer abc", "Accept": "*/*", "X-Session-Token": "t" }));
+        let shown = headers(
+            &json!({ "Authorization": "Bearer abc", "Accept": "*/*", "X-Session-Token": "t" }),
+        );
         assert!(shown.contains("Authorization: [hidden]"));
         assert!(shown.contains("X-Session-Token: [hidden]"));
         assert!(shown.contains("Accept: */*"));

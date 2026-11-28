@@ -17,7 +17,8 @@ export type ProviderId =
   | "kimi"
   | "deepseek"
   | "opencode-go"
-  | "openrouter";
+  | "openrouter"
+  | "unharnessed";
 export type ModeModelSelection = { model: ModelId; thinking: ThinkingLevel };
 export type ModeModelSelections = Record<AgentMode, ModeModelSelection>;
 
@@ -69,6 +70,11 @@ export const PROVIDERS: {
     value: "openrouter",
     label: "OpenRouter",
     icon: "simple-icons:openrouter",
+  },
+  {
+    value: "unharnessed",
+    label: "Unharnessed",
+    icon: "solar:infinity-bold",
   },
 ];
 
@@ -722,6 +728,118 @@ function compareGoModels(left: ModelEntry, right: ModelEntry): number {
 }
 
 /// The vendor heading of an OpenCode Go model in the picker.
+/// The model picker's tabs. Unharnessed's OpenCode Go models get their own
+/// tab, like Sinew's.
+export type ModelScope = "standard" | "opencode" | "unharnessed" | "unharnessed-opencode";
+
+export const MODEL_SCOPES: readonly { value: ModelScope; label: string }[] = [
+  { value: "standard", label: "Standard" },
+  { value: "opencode", label: "OpenCode" },
+  { value: "unharnessed", label: "Unharnessed" },
+  { value: "unharnessed-opencode", label: "Unharnessed · OpenCode" },
+];
+
+/// The provider an Unharnessed model runs on: `openai-codex` for
+/// `unharnessed:openai-codex/gpt-6`.
+function unharnessedBackend(model: ModelEntry): string {
+  const name = modelName(model);
+  const slash = name.indexOf("/");
+  return slash < 0 ? "" : name.slice(0, slash);
+}
+
+export function modelScopeOf(model: ModelEntry): ModelScope {
+  if (model.provider === "opencode-go") return "opencode";
+  if (model.provider === "unharnessed") {
+    return unharnessedBackend(model).startsWith("opencode") ? "unharnessed-opencode" : "unharnessed";
+  }
+  return "standard";
+}
+
+/// Unharnessed's providers, most used first, with a readable name.
+const UNHARNESSED_BACKENDS: readonly (readonly [id: string, label: string])[] = [
+  ["anthropic", "Claude"],
+  ["openai-codex", "ChatGPT"],
+  ["openai", "OpenAI"],
+  ["google-gemini-cli", "Gemini"],
+  ["google-antigravity", "Antigravity"],
+  ["google", "Google"],
+  ["github-copilot", "Copilot"],
+  ["xai", "Grok"],
+  ["deepseek", "DeepSeek"],
+  ["openrouter", "OpenRouter"],
+];
+
+function unharnessedBackendIndex(model: ModelEntry): number {
+  const backend = unharnessedBackend(model);
+  const index = UNHARNESSED_BACKENDS.findIndex(([id]) => id === backend);
+  return index < 0 ? UNHARNESSED_BACKENDS.length : index;
+}
+
+/// The model as an OpenCode Go entry would name it, without the provider.
+function unharnessedAsGo(model: ModelEntry): ModelEntry {
+  const name = modelName(model);
+  return { ...model, provider: "opencode-go", value: `opencode-go:${name.slice(name.indexOf("/") + 1)}` };
+}
+
+/// The picker's group heading for a model, when its tab groups them.
+export function modelGroupLabel(model: ModelEntry): string | null {
+  if (model.provider === "opencode-go") return goFamilyLabel(model);
+  if (model.provider !== "unharnessed") return null;
+  if (modelScopeOf(model) === "unharnessed-opencode") return goFamilyLabel(unharnessedAsGo(model));
+  const backend = unharnessedBackend(model);
+  return UNHARNESSED_BACKENDS.find(([id]) => id === backend)?.[1] ?? backend;
+}
+
+/// By provider (OpenCode Go by family), then newest first.
+function compareUnharnessedModels(left: ModelEntry, right: ModelEntry): number {
+  const scope = (model: ModelEntry) => (modelScopeOf(model) === "unharnessed-opencode" ? 1 : 0);
+  if (scope(left) !== scope(right)) return scope(left) - scope(right);
+  if (scope(left) === 1) return compareGoModels(unharnessedAsGo(left), unharnessedAsGo(right));
+  const a = unharnessedModelParts(left);
+  const b = unharnessedModelParts(right);
+  return (
+    unharnessedBackendIndex(left) - unharnessedBackendIndex(right) ||
+    unharnessedBackend(left).localeCompare(unharnessedBackend(right)) ||
+    a.family.localeCompare(b.family) ||
+    compareVersions(b.version, a.version) ||
+    a.variant.localeCompare(b.variant)
+  );
+}
+
+const UNHARNESSED_ONLY_KEY = "sinew.unharnessedOnly";
+const UNHARNESSED_ONLY_EVENT = "sinew:unharnessed-only-changed";
+
+function readUnharnessedOnly(): boolean {
+  try {
+    return localStorage.getItem(UNHARNESSED_ONLY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/// Lists only Unharnessed's models in the model picker.
+export function setUnharnessedOnly(only: boolean) {
+  try {
+    localStorage.setItem(UNHARNESSED_ONLY_KEY, only ? "1" : "0");
+  } catch {
+    // Without storage the switch simply does not stick.
+  }
+  window.dispatchEvent(new CustomEvent(UNHARNESSED_ONLY_EVENT));
+}
+
+function subscribeUnharnessedOnly(onChange: () => void) {
+  window.addEventListener(UNHARNESSED_ONLY_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(UNHARNESSED_ONLY_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+export function useUnharnessedOnly(): boolean {
+  return useSyncExternalStore(subscribeUnharnessedOnly, readUnharnessedOnly, () => false);
+}
+
 export function goFamilyLabel(model: ModelEntry): string {
   const { family } = goModelParts(model);
   return (
@@ -739,7 +857,9 @@ function rankedModels(models: readonly ModelEntry[]): ModelEntry[] {
       .sort(
         provider === "opencode-go"
           ? compareGoModels
-          : (left, right) => modelRank(left) - modelRank(right),
+          : provider === "unharnessed"
+            ? compareUnharnessedModels
+            : (left, right) => modelRank(left) - modelRank(right),
       ),
   );
 }
@@ -748,10 +868,32 @@ function rankedModels(models: readonly ModelEntry[]): ModelEntry[] {
 /// of their line in the same list. OpenCode Go's list changes with the
 /// gateway, so its lines are the family and variant (Qwen 3.7 Max next to
 /// Qwen 3.8 Max, but not Qwen 3.7 Plus).
+/// An Unharnessed model (`unharnessed:<its provider>/<id>`) read like an
+/// OpenCode Go one, its family scoped to its provider.
+function unharnessedModelParts(model: ModelEntry): GoModelParts {
+  const name = modelName(model);
+  const slash = name.indexOf("/");
+  const provider = slash < 0 ? "" : name.slice(0, slash);
+  const parts = goModelParts({ ...model, value: `unharnessed:${name.slice(slash + 1)}` });
+  return { ...parts, family: `${provider}/${parts.family}` };
+}
+
 export function earlierModels(models: readonly ModelEntry[]): ModelEntry[] {
   const go = models.filter((model) => model.provider === "opencode-go").map(goModelParts);
+  const unharnessed = models
+    .filter((model) => model.provider === "unharnessed")
+    .map(unharnessedModelParts);
   const listed = new Set(models.map((model) => model.value));
   return models.filter((model) => {
+    if (model.provider === "unharnessed") {
+      const parts = unharnessedModelParts(model);
+      return unharnessed.some(
+        (other) =>
+          other.family === parts.family &&
+          other.variant === parts.variant &&
+          compareVersions(other.version, parts.version) > 0,
+      );
+    }
     if (model.provider !== "opencode-go") {
       const name = modelName(model);
       const line = MODEL_RANKING[model.provider]?.lines.find((line) => line.includes(name));

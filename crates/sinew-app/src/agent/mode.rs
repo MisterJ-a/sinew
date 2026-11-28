@@ -200,10 +200,48 @@ pub(super) fn plan_mode_prompt_for_claude_code(plan_mode_prompt: &str) -> String
     let rules = effective_plan_mode_prompt(plan_mode_prompt)
         .replace("the Question tool", "the AskUserQuestion tool")
         .replace("Question tool", "AskUserQuestion tool")
-        .replace("save it with the write_plan tool", "hand it in with the ExitPlanMode tool");
+        .replace(
+            "save it with the write_plan tool",
+            "hand it in with the ExitPlanMode tool",
+        );
     format!(
         "<plan_mode>\n{rules}\n</plan_mode>\n\n<plan_format>\n{}\n</plan_format>",
         plan_format_prompt("call the ExitPlanMode tool with the complete plan as its `plan`")
+    )
+}
+
+/// Plan mode for an agent with neither Sinew's Question tool nor a plan tool
+/// (Unharnessed, over ACP): it asks its questions in its reply, and the plan
+/// is its whole reply. Sent with the user's message.
+pub(super) fn plan_mode_prompt_for_text_agent(plan_mode_prompt: &str) -> String {
+    let rules = effective_plan_mode_prompt(plan_mode_prompt)
+        .replace("by calling the Question tool", "by asking your questions in your reply")
+        .replace("Still use the Question tool.", "Still ask it in your reply.")
+        .replace("a Question loop", "a question loop")
+        .replace("to a Question", "to a question")
+        .replace("the next Question", "the next question")
+        .replace("save it with the write_plan tool", "write it as your whole reply")
+        // There is no question card, so no "Send and stop questions" button:
+        // the user asks for the plan in their own words.
+        .replace(
+            "until the user explicitly clicks \"Send and stop questions\"",
+            "until the user asks for the plan",
+        )
+        .replace(
+            "If the user message does not contain <plan_mode_control action=\"stop_questions\">, your turn",
+            "Until the user asks for the plan, your turn",
+        )
+        .replace(
+            "Only when the user message contains <plan_mode_control action=\"stop_questions\">,",
+            "Only when the user asks for the plan,",
+        );
+    format!(
+        "<plan_mode>\n{rules}\n</plan_mode>\n\n<plan_format>\n{}\n</plan_format>",
+        plan_format_prompt("write it as your whole reply, starting with its `# <Title>` line")
+            .replace(
+                "(only after the user clicked \"Send and stop questions\")",
+                "(only once the user asks for the plan)",
+            )
     )
 }
 

@@ -53,6 +53,33 @@ pub(super) fn list_configured_model_providers(
     Ok(providers)
 }
 
+/// Adds the `unharnessed` provider when Unharnessed is installed (natively
+/// or in WSL), and removes it when it no longer is.
+pub(super) async fn refresh_unharnessed_provider(
+    providers: &Arc<StdMutex<HashMap<String, Arc<dyn Provider>>>>,
+) -> sinew_acp::UnharnessedStatus {
+    let status = sinew_acp::status().await;
+    if let Ok(mut providers) = providers.lock() {
+        if status.installed {
+            providers
+                .entry(sinew_acp::PROVIDER_ID.into())
+                .or_insert_with(|| Arc::new(sinew_acp::UnharnessedProvider::new()) as Arc<dyn Provider>);
+        } else {
+            providers.remove(sinew_acp::PROVIDER_ID);
+        }
+    }
+    status
+}
+
+/// Where Unharnessed is installed. Sinew never signs in for it: the user
+/// signs in to providers in Unharnessed itself.
+#[tauri::command]
+pub(super) async fn get_unharnessed_status(
+    state: State<'_, DesktopState>,
+) -> std::result::Result<sinew_acp::UnharnessedStatus, String> {
+    Ok(refresh_unharnessed_provider(&state.providers).await)
+}
+
 pub(super) fn install_openai_provider(
     providers: &Arc<StdMutex<HashMap<String, Arc<dyn Provider>>>>,
 ) -> std::result::Result<(), String> {
@@ -1579,6 +1606,7 @@ pub(super) async fn list_discovered_models(
         bounded("google", sinew_google::list_models()),
         bounded("kimi", sinew_kimi::list_models()),
         bounded(DEEPSEEK_PROVIDER_ID, sinew_deepseek::list_models()),
+        bounded(sinew_acp::PROVIDER_ID, sinew_acp::list_models()),
     );
 
     let previous = discovered_models_cache()
@@ -1587,7 +1615,7 @@ pub(super) async fn list_discovered_models(
         .and_then(|cache| cache.as_ref().map(|(_, models)| models.clone()))
         .unwrap_or_default();
     let mut merged = DiscoveredModels::new();
-    for (provider, models) in [results.0, results.1, results.2, results.3, results.4] {
+    for (provider, models) in [results.0, results.1, results.2, results.3, results.4, results.5] {
         let models = models.or_else(|| previous.get(provider).cloned());
         if let Some(models) = models {
             sinew_core::discovered::record(provider, &models);

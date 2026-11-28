@@ -9,9 +9,28 @@ use crate::bash::is_wsl_shell_active;
 const RTK_ENV: &str = "SINEW_RTK_PATH";
 
 static SUPPORTED_COMMANDS: &[&str] = &[
-    "git", "gh", "cargo", "npm", "pnpm", "npx", "tsc", "next", "vitest",
-    "playwright", "prettier", "lint", "docker", "kubectl", "curl", "wget",
-    "pytest", "ruff", "pip", "go", "golangci-lint", "prisma",
+    "git",
+    "gh",
+    "cargo",
+    "npm",
+    "pnpm",
+    "npx",
+    "tsc",
+    "next",
+    "vitest",
+    "playwright",
+    "prettier",
+    "lint",
+    "docker",
+    "kubectl",
+    "curl",
+    "wget",
+    "pytest",
+    "ruff",
+    "pip",
+    "go",
+    "golangci-lint",
+    "prisma",
 ];
 
 static RTK_NATIVE: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -31,8 +50,7 @@ fn resolve_native_rtk() -> Option<PathBuf> {
         .or_else(|| {
             #[cfg(windows)]
             {
-                find_executable_in_path("rtk.exe")
-                    .or_else(|| find_executable_in_path("rtk"))
+                find_executable_in_path("rtk.exe").or_else(|| find_executable_in_path("rtk"))
             }
             #[cfg(not(windows))]
             {
@@ -41,15 +59,14 @@ fn resolve_native_rtk() -> Option<PathBuf> {
         })
         .or_else(|| {
             #[cfg(not(windows))]
-            let known: &[&str] = &[
-                "/usr/local/bin/rtk",
-                "/opt/homebrew/bin/rtk",
-            ];
+            let known: &[&str] = &["/usr/local/bin/rtk", "/opt/homebrew/bin/rtk"];
             #[cfg(windows)]
-            let known: &[&str] = &[
-                r"C:\Program Files\rtk-x86_64-pc-windows-msvc\rtk.exe",
-            ];
-            known.iter().map(Path::new).find(|p| p.is_file()).map(PathBuf::from)
+            let known: &[&str] = &[r"C:\Program Files\rtk-x86_64-pc-windows-msvc\rtk.exe"];
+            known
+                .iter()
+                .map(Path::new)
+                .find(|p| p.is_file())
+                .map(PathBuf::from)
         })
 }
 
@@ -77,8 +94,7 @@ fn probe_wsl_rtk() -> bool {
 
 fn rtk_available_for_context() -> bool {
     if is_wsl_shell_active() {
-        *RTK_WSL.get_or_init(|| Some(probe_wsl_rtk()))
-            == Some(true)
+        *RTK_WSL.get_or_init(|| Some(probe_wsl_rtk())) == Some(true)
     } else {
         RTK_NATIVE.get_or_init(|| resolve_native_rtk()).is_some()
     }
@@ -259,8 +275,8 @@ mod tests {
 
     #[test]
     fn splits_chain_correctly() {
-        let parts: Vec<_> = CommandSplitter::new("git add . && git commit -m 'x' && git push")
-            .collect();
+        let parts: Vec<_> =
+            CommandSplitter::new("git add . && git commit -m 'x' && git push").collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[0], ("git add . ", "&&"));
         assert_eq!(parts[1], (" git commit -m 'x' ", "&&"));
@@ -269,16 +285,14 @@ mod tests {
 
     #[test]
     fn does_not_split_inside_quotes() {
-        let parts: Vec<_> = CommandSplitter::new(r#"echo "a && b" && git status"#)
-            .collect();
+        let parts: Vec<_> = CommandSplitter::new(r#"echo "a && b" && git status"#).collect();
         assert_eq!(parts.len(), 2);
         assert!(parts[0].0.contains("a && b"));
     }
 
     #[test]
     fn pipe_handled_separately() {
-        let parts: Vec<_> = CommandSplitter::new("git log | head -5")
-            .collect();
+        let parts: Vec<_> = CommandSplitter::new("git log | head -5").collect();
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0], ("git log ", "|"));
     }

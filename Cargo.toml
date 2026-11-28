@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/sinew-core",
     "crates/sinew-anthropic",
+    "crates/sinew-acp",
     "crates/sinew-deepseek",
     "crates/sinew-opencode-go",
     "crates/sinew-google",
@@ -26,6 +27,7 @@ too_many_arguments = "allow"
 [workspace.dependencies]
 sinew-core = { path = "crates/sinew-core" }
 sinew-anthropic = { path = "crates/sinew-anthropic" }
+sinew-acp = { path = "crates/sinew-acp" }
 sinew-deepseek = { path = "crates/sinew-deepseek" }
 sinew-opencode-go = { path = "crates/sinew-opencode-go" }
 sinew-google = { path = "crates/sinew-google" }

@@ -1,7 +1,7 @@
 pub mod agent;
 pub mod bash;
-pub mod commands;
 pub mod browser;
+pub mod commands;
 pub mod compact;
 pub mod edit;
 pub mod glob;
@@ -9,8 +9,8 @@ pub mod grep;
 pub mod image;
 pub mod lsp;
 pub mod mcp;
-pub mod memory;
 pub mod mcp_oauth;
+pub mod memory;
 pub mod permissions;
 #[cfg(windows)]
 mod powershell;
@@ -33,8 +33,8 @@ pub mod write;
 
 pub use agent::{
     clean_context_descriptor, run_turn, system_prompt_for_mode,
-    system_prompt_for_mode_with_plan_prompt, AgentEvent, AgentEventScope, AgentMode,
-    ApprovalReply, ConversationEvent, EngineCommand, QuestionReply, TurnCancel, TurnContext,
+    system_prompt_for_mode_with_plan_prompt, AgentEvent, AgentEventScope, AgentMode, ApprovalReply,
+    ConversationEvent, EngineCommand, QuestionReply, TurnCancel, TurnContext,
 };
 #[cfg(windows)]
 pub use bash::wsl_working_directory;
@@ -50,9 +50,8 @@ pub use grep::GrepTool;
 pub use image::CreateImageTool;
 pub use mcp::{
     browse_server_config, is_browse_server, merge_imported_mcp_servers, parse_mcp_import_file,
-    probe_mcp_servers, ImportMcpResult,
-    McpImportFormat, McpOAuthClientConfig, McpServerConfig, McpServerProbe, McpSettings,
-    McpToolRegistry, McpTransport,
+    probe_mcp_servers, ImportMcpResult, McpImportFormat, McpOAuthClientConfig, McpServerConfig,
+    McpServerProbe, McpSettings, McpToolRegistry, McpTransport,
 };
 pub use mcp_oauth::{
     build_authorize_url as mcp_oauth_authorize_url, discover as mcp_oauth_discover,
@@ -99,9 +98,9 @@ pub use workspace::{
     delete_workspace_entry, import_workspace_paths, list_workspace_entries, list_workspace_files,
     normalize_workspace_root, read_external_file, read_workspace_file, rename_workspace_entry,
     resolve_terminal_path, restore_workspace_deleted_entries, search_workspace_files,
-    trash_workspace_entry, write_workspace_file, write_workspace_image, FileDocument, ImportedEntry,
-    TerminalPathResolution, WorkspaceCopyOperation, WorkspaceDeletedEntry, WorkspaceEntry,
-    WorkspaceEntryKind, WorkspaceFileChangeEvent, WorkspaceInfo, WorkspaceSearchFile,
-    WorkspaceSearchMatch, WorkspaceSearchResult,
+    trash_workspace_entry, write_workspace_file, write_workspace_image, FileDocument,
+    ImportedEntry, TerminalPathResolution, WorkspaceCopyOperation, WorkspaceDeletedEntry,
+    WorkspaceEntry, WorkspaceEntryKind, WorkspaceFileChangeEvent, WorkspaceInfo,
+    WorkspaceSearchFile, WorkspaceSearchMatch, WorkspaceSearchResult,
 };
 pub use write::WriteFileTool;

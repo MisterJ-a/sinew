@@ -20,6 +20,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sinew-acp",
  "sinew-anthropic",
  "sinew-app",
  "sinew-browser",
@@ -4621,6 +4622,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
+name = "sinew-acp"
+version = "0.2.2"
+dependencies = [
+ "async-trait",
+ "directories",
+ "serde",
+ "serde_json",
+ "sinew-core",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sinew-anthropic"
 version = "0.2.2"
 dependencies = [
@@ -4656,6 +4670,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "similar",
+ "sinew-acp",
  "sinew-anthropic",
  "sinew-browser",
  "sinew-core",

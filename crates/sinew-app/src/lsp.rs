@@ -119,7 +119,12 @@ impl Language {
         match self {
             Self::Rust => &["Cargo.toml"],
             Self::TypeScript => &["tsconfig.json", "jsconfig.json", "package.json"],
-            Self::Python => &["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg"],
+            Self::Python => &[
+                "pyproject.toml",
+                "requirements.txt",
+                "setup.py",
+                "setup.cfg",
+            ],
             Self::Go => &["go.mod"],
         }
     }
@@ -175,7 +180,9 @@ impl Language {
     }
 
     fn detected_in(self, root: &Path) -> bool {
-        self.markers().iter().any(|marker| root.join(marker).exists())
+        self.markers()
+            .iter()
+            .any(|marker| root.join(marker).exists())
     }
 }
 
@@ -186,7 +193,9 @@ impl Language {
 enum Host {
     Native,
     /// Workspace under `\\wsl$\<distro>\…`: the server runs in that distro.
-    Wsl { distro: String },
+    Wsl {
+        distro: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -287,8 +296,7 @@ fn split_wsl_unc(text: &str) -> Option<(String, String)> {
 
 fn strip_drive_slash(path: &str) -> &str {
     let bytes = path.as_bytes();
-    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':'
-    {
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         &path[1..]
     } else {
         path
@@ -798,7 +806,10 @@ impl Server {
         .await?;
         let response = match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(response)) => response,
-            Ok(Err(_)) => bail!("{} stopped before answering {method}", self.language.server()),
+            Ok(Err(_)) => bail!(
+                "{} stopped before answering {method}",
+                self.language.server()
+            ),
             Err(_) => {
                 if let Ok(mut pending) = self.pending.lock() {
                     pending.remove(&id);
@@ -1113,8 +1124,7 @@ impl Server {
         let root = self.root_server_path.trim_end_matches('/');
         let windows = self.paths.host == Host::Native && cfg!(windows);
         let matches_root = if windows {
-            server_path.len() > root.len()
-                && server_path[..root.len()].eq_ignore_ascii_case(root)
+            server_path.len() > root.len() && server_path[..root.len()].eq_ignore_ascii_case(root)
         } else {
             server_path.starts_with(root)
         };
@@ -1149,10 +1159,7 @@ impl Server {
     }
 }
 
-async fn drain_stderr(
-    stderr: impl AsyncRead + Unpin,
-    tail: Arc<StdMutex<VecDeque<String>>>,
-) {
+async fn drain_stderr(stderr: impl AsyncRead + Unpin, tail: Arc<StdMutex<VecDeque<String>>>) {
     let mut lines = BufReader::new(stderr).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Ok(mut tail) = tail.lock() {
@@ -1364,13 +1371,7 @@ pub async fn attach_after_edit(root: &Path, settings: &ToolSettings, result: &mu
     if files.is_empty() {
         return;
     }
-    let reports = check_files(
-        root,
-        settings,
-        files,
-        Instant::now() + AFTER_EDIT_BUDGET,
-    )
-    .await;
+    let reports = check_files(root, settings, files, Instant::now() + AFTER_EDIT_BUDGET).await;
 
     let mut errors = Vec::new();
     let mut waiting = Vec::new();
@@ -1585,7 +1586,9 @@ pub async fn run_tool(root: &Path, settings: &ToolSettings, input: Value) -> Too
                 root.join(raw)
             };
             if Language::for_path(&absolute).is_none() {
-                notes.push(format!("{raw}: no supported language server for this file type."));
+                notes.push(format!(
+                    "{raw}: no supported language server for this file type."
+                ));
                 continue;
             }
             if !absolute.is_file() {
@@ -1648,10 +1651,7 @@ pub async fn run_tool(root: &Path, settings: &ToolSettings, input: Value) -> Too
             output.push_str(line);
         }
         if lines.len() > MAX_TOOL_LISTED {
-            output.push_str(&format!(
-                "\n… and {} more.",
-                lines.len() - MAX_TOOL_LISTED
-            ));
+            output.push_str(&format!("\n… and {} more.", lines.len() - MAX_TOOL_LISTED));
         }
     }
     if !notes.is_empty() {
@@ -1686,7 +1686,11 @@ fn collect_notes(reports: &[FileReport], notes: &mut Vec<String>) {
                 "{}: {} did not answer in time{}.",
                 report.relative,
                 report.language.server(),
-                if *indexing { " (still starting or indexing)" } else { "" }
+                if *indexing {
+                    " (still starting or indexing)"
+                } else {
+                    ""
+                }
             )),
             FileOutcome::Failed(reason) => notes.push(format!(
                 "{}: {} failed: {}",
@@ -1772,12 +1776,18 @@ mod tests {
 
     #[test]
     fn languages_follow_extensions() {
-        assert_eq!(Language::for_path(Path::new("src/main.rs")), Some(Language::Rust));
+        assert_eq!(
+            Language::for_path(Path::new("src/main.rs")),
+            Some(Language::Rust)
+        );
         assert_eq!(
             Language::for_path(Path::new("App.TSX")),
             Some(Language::TypeScript)
         );
-        assert_eq!(Language::for_path(Path::new("a.py")), Some(Language::Python));
+        assert_eq!(
+            Language::for_path(Path::new("a.py")),
+            Some(Language::Python)
+        );
         assert_eq!(Language::for_path(Path::new("x.go")), Some(Language::Go));
         assert_eq!(Language::for_path(Path::new("README.md")), None);
         assert_eq!(
@@ -1812,13 +1822,19 @@ mod tests {
         assert!(uri.starts_with("file:///"));
         assert!(uri.contains("My%20Projects"));
         let decoded = paths.decode_uri(&uri).unwrap();
-        assert_eq!(paths.key_for_server_path(&decoded), paths.key(&file).unwrap());
+        assert_eq!(
+            paths.key_for_server_path(&decoded),
+            paths.key(&file).unwrap()
+        );
         if cfg!(windows) {
             // typescript-language-server lowercases and escapes the drive.
             let decoded = paths
                 .decode_uri("file:///c%3A/My%20Projects/app/src/main.rs")
                 .unwrap();
-            assert_eq!(paths.key_for_server_path(&decoded), paths.key(&file).unwrap());
+            assert_eq!(
+                paths.key_for_server_path(&decoded),
+                paths.key(&file).unwrap()
+            );
         }
 
         let wsl = PathMap {
@@ -1976,7 +1992,11 @@ process.stdin.on('data', (chunk) => {
         std::fs::write(&file, "package main\nfunc main() {}\n").unwrap();
         let mut result = ToolRunResult::ok("Edited src/main.go", vec![changed("src/main.go")]);
         attach_after_edit(&root, &settings, &mut result).await;
-        assert!(!result.content.contains("<diagnostics>"), "{}", result.content);
+        assert!(
+            !result.content.contains("<diagnostics>"),
+            "{}",
+            result.content
+        );
         assert_eq!(result.meta.as_ref().unwrap()["diagnostics"]["errors"], 0);
 
         let all = run_tool(&root, &settings, json!({})).await;
@@ -1992,7 +2012,9 @@ process.stdin.on('data', (chunk) => {
         )
         .await;
         assert!(
-            errors_only.content.starts_with("1 file checked: 0 errors, 1 warning."),
+            errors_only
+                .content
+                .starts_with("1 file checked: 0 errors, 1 warning."),
             "{}",
             errors_only.content
         );

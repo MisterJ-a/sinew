@@ -744,8 +744,7 @@ pub fn write_workspace_image(
     }
     let path = dir.join(&file_name);
     ensure_path_stays_in_root(root, &path)?;
-    fs::write(&path, bytes)
-        .with_context(|| format!("unable to write image {}", path.display()))?;
+    fs::write(&path, bytes).with_context(|| format!("unable to write image {}", path.display()))?;
     Ok(file_name)
 }
 

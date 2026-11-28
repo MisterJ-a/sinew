@@ -9,6 +9,7 @@ description = "Headless desktop runtime for sinew"
 [dependencies]
 sinew-core = { workspace = true }
 sinew-anthropic = { workspace = true }
+sinew-acp = { workspace = true }
 sinew-openai = { workspace = true }
 sinew-browser = { workspace = true }
 

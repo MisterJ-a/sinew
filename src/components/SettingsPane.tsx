@@ -20,6 +20,8 @@ import {
   modelsForPicker,
   setEarlierModelEnabled,
   useEnabledEarlierModels,
+  setUnharnessedOnly,
+  useUnharnessedOnly,
   modelIdFromRef,
   modelRefFromId,
   modelRefWithThinking,
@@ -30,6 +32,7 @@ import {
 } from "../lib/models";
 import type {
   AnthropicProviderStatus,
+  UnharnessedStatus,
   DeepSeekProviderStatus,
   OpenCodeGoProviderStatus,
   GoogleProviderStatus,
@@ -2312,6 +2315,7 @@ function ProvidersSection({
           onModelsChange={onOpenRouterModelsChange}
           onChanged={onOpenRouterChanged}
         />
+        <UnharnessedProviderCard models={availableModels} />
         <EarlierModelsCard models={availableModels} />
       </div>
     </>
@@ -2319,6 +2323,104 @@ function ProvidersSection({
 }
 
 /// Switches for the older model versions the picker hides by default.
+const UNHARNESSED_INSTALL = "curl -fsSL https://unharnessed.dev/install.sh | sh";
+
+/// Unharnessed runs as its own agent: Sinew starts the user's install
+/// (natively or in WSL) and never signs in for it.
+function UnharnessedProviderCard({ models }: { models: readonly ModelEntry[] }) {
+  const [status, setStatus] = useState<UnharnessedStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const check = useCallback(() => {
+    setChecking(true);
+    api
+      .getUnharnessedStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null))
+      .finally(() => setChecking(false));
+  }, []);
+  useEffect(() => {
+    check();
+  }, [check]);
+  const count = models.filter((model) => model.provider === "unharnessed").length;
+  const only = useUnharnessedOnly();
+  const installed = Boolean(status?.installed);
+  const where = status
+    ? [status.inWsl ? "WSL" : null, status.nativePath ? "Windows" : null].filter(Boolean).join(" and ")
+    : "";
+  return (
+    <section className="settings-pane__provider-card">
+      <div className="settings-pane__provider-main">
+        <div className="settings-pane__provider-mark" aria-hidden>
+          <Icon icon="solar:infinity-bold" width={24} height={24} />
+        </div>
+        <div className="settings-pane__provider-copy">
+          <div className="settings-pane__provider-title-row">
+            <h2>Unharnessed</h2>
+            <span className="settings-pane__chip" data-tone={checking ? "pending" : installed ? "ok" : "off"}>
+              <span className="settings-pane__chip-dot" />
+              {checking ? "Checking" : installed ? "Installed" : "Not installed"}
+            </span>
+          </div>
+          <p>
+            Unharnessed runs its own agent (its Python kernel, goals and compaction) and Sinew shows it here.
+            Sign in to its providers in Unharnessed itself: run <code>unharnessed</code> in a terminal. A WSL
+            project uses the WSL install.
+          </p>
+          {installed && (
+            <div className="settings-pane__provider-meta">
+              {where && <span>In {where}</span>}
+              {status?.version && <span>{status.version}</span>}
+              <span>{count > 0 ? `${count} models` : "No model yet: sign in to a provider, then Refresh"}</span>
+            </div>
+          )}
+          {installed && (
+            <div className="settings-pane__earlier-row">
+              <span>Only Unharnessed models in the model picker</span>
+              <button
+                type="button"
+                className="settings-pane__switch"
+                role="switch"
+                aria-checked={only}
+                aria-label={only ? "Show every provider's models" : "Show only Unharnessed models"}
+                data-on={only ? "true" : "false"}
+                onClick={() => setUnharnessedOnly(!only)}
+              >
+                <span className="settings-pane__switch-thumb" />
+              </button>
+            </div>
+          )}
+          {status && !installed && (
+            <div className="settings-pane__provider-meta">
+              <span>
+                Install it in your Ubuntu terminal: <code>{UNHARNESSED_INSTALL}</code>
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="settings-pane__provider-actions">
+        {status && !installed && (
+          <button
+            type="button"
+            className="settings-pane__btn"
+            onClick={() => {
+              void navigator.clipboard.writeText(UNHARNESSED_INSTALL).then(() => setCopied(true));
+            }}
+          >
+            <Icon icon={copied ? "solar:check-read-linear" : "solar:copy-linear"} width={13} height={13} />
+            <span>{copied ? "Copied" : "Copy command"}</span>
+          </button>
+        )}
+        <button type="button" className="settings-pane__btn" onClick={check} disabled={checking}>
+          <Icon icon="solar:refresh-linear" width={13} height={13} />
+          <span>Check again</span>
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function EarlierModelsCard({ models }: { models: readonly ModelEntry[] }) {
   const enabled = useEnabledEarlierModels();
   const earlier = earlierModels(models);

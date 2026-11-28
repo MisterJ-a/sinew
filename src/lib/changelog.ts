@@ -18,6 +18,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.56",
+    date: "2026-11-28",
+    items: [
+      {
+        icon: "solar:infinity-bold",
+        title: "Unharnessed in Sinew",
+        body: "If Unharnessed is installed (on Windows or in WSL), its models appear in the model picker under their own tabs and run with its own harness, sign-ins and updates. Your MCP servers are passed along. Settings → Providers → Unharnessed can hide every other provider.",
+      },
+      {
+        icon: "simple-icons:python",
+        title: "Python tool calls",
+        body: "Code an agent runs in its Python console shows as a Python card with the code itself.",
+      },
+    ],
+  },
+  {
     version: "0.2.55",
     date: "2026-11-12",
     items: [

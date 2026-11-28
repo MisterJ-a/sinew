@@ -16,6 +16,7 @@ tauri-build = { workspace = true }
 
 [dependencies]
 sinew-anthropic = { workspace = true }
+sinew-acp = { workspace = true }
 sinew-app = { workspace = true }
 sinew-browser = { workspace = true }
 sinew-core = { workspace = true }

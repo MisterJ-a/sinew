@@ -83,6 +83,9 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
     if ctx.model.provider == super::claude_code::PROVIDER {
         return super::claude_code::run_claude_code_turn(ctx).await;
     }
+    if ctx.model.provider == super::unharnessed::PROVIDER {
+        return super::unharnessed::run_unharnessed_turn(ctx).await;
+    }
     let TurnContext {
         provider,
         model,
@@ -124,14 +127,12 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
     // Read once per turn: a memory saved mid-turn applies from the next one,
     // which keeps the system prompt (and its cache) stable within the turn.
     let memory_writable = event_scope.is_none();
-    let system_prompt = match crate::memory::prompt_section(
-        bash.workspace_root(),
-        &tool_settings,
-        memory_writable,
-    ) {
-        Some(memory) => format!("{system_prompt}\n\n{memory}"),
-        None => system_prompt,
-    };
+    let system_prompt =
+        match crate::memory::prompt_section(bash.workspace_root(), &tool_settings, memory_writable)
+        {
+            Some(memory) => format!("{system_prompt}\n\n{memory}"),
+            None => system_prompt,
+        };
     strip_all_visible_tool_result_ids(&mut history);
     normalize_tool_call_inputs(&mut history);
     repair_missing_tool_results(&mut history);
@@ -296,14 +297,14 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
             // Setting up the SSE connection can block for seconds on a slow or
             // stalling provider; race it against Stop so the button works here
             // too, not only once tokens start flowing.
-            let stream_setup = match guard_cancel(&mut cmd_rx, provider.stream(request.clone())).await
-            {
-                Guarded::Cancelled => {
-                    cancelled = true;
-                    break 'conversation;
-                }
-                Guarded::Done(result) => result,
-            };
+            let stream_setup =
+                match guard_cancel(&mut cmd_rx, provider.stream(request.clone())).await {
+                    Guarded::Cancelled => {
+                        cancelled = true;
+                        break 'conversation;
+                    }
+                    Guarded::Done(result) => result,
+                };
             let mut stream = match stream_setup {
                 Ok(stream) => stream,
                 Err(err) => {

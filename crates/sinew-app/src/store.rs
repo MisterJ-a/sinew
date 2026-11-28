@@ -1523,14 +1523,18 @@ impl AppStore {
     }
 
     pub fn save_mcp_oauth_token(&self, server_id: &str, record: &McpOAuthRecord) -> Result<()> {
-        let _guard = MCP_OAUTH_WRITE.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = MCP_OAUTH_WRITE
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let mut tokens = self.load_mcp_oauth_tokens()?;
         tokens.insert(server_id.to_string(), record.clone());
         self.write_mcp_oauth_tokens(&tokens)
     }
 
     pub fn delete_mcp_oauth_token(&self, server_id: &str) -> Result<()> {
-        let _guard = MCP_OAUTH_WRITE.lock().unwrap_or_else(|err| err.into_inner());
+        let _guard = MCP_OAUTH_WRITE
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let mut tokens = self.load_mcp_oauth_tokens()?;
         if tokens.remove(server_id).is_some() {
             self.write_mcp_oauth_tokens(&tokens)?;
@@ -2320,7 +2324,10 @@ mod tests {
                 .expect("fork should exist");
             assert_eq!(loaded.title, "First request (fork)");
             assert_eq!(loaded.history.len(), 2);
-            let origin = loaded.forked_from.clone().expect("fork should name its origin");
+            let origin = loaded
+                .forked_from
+                .clone()
+                .expect("fork should name its origin");
             assert_eq!(origin.conversation_id, original.id);
             assert_eq!(origin.title, "First request");
 

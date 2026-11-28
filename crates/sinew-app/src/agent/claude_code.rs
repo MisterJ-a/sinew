@@ -87,7 +87,11 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
     let root = bash.workspace_root().to_path_buf();
 
     let (record, prompt_start) = resume_point(&history);
-    let content = user_content(&history, record.is_none().then_some(prompt_start), prompt_start);
+    let content = user_content(
+        &history,
+        record.is_none().then_some(prompt_start),
+        prompt_start,
+    );
     let browser_on = tool_settings.browser_enabled && mode != AgentMode::Plan;
     mcp.refresh_catalog(&history).await;
     // Claude Code has no image tool: lend Sinew's (GPT Image with the ChatGPT
@@ -103,7 +107,12 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
         "--model".into(),
         model.name.clone(),
         "--permission-mode".into(),
-        if mode == AgentMode::Plan { "plan" } else { "default" }.into(),
+        if mode == AgentMode::Plan {
+            "plan"
+        } else {
+            "default"
+        }
+        .into(),
     ];
     if let Some(effort) = effort_flag(model.effort) {
         args.extend(["--effort".into(), effort.into()]);
@@ -167,8 +176,22 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
     let mut process = match ClaudeProcess::spawn(&args, &root) {
         Ok(process) => process,
         Err(err) => {
-            send_event(&event_tx, scope, AgentEvent::Error { message: err.to_string() });
-            return finish(history, todo_list, goal_workflow, false, &event_tx, scope, started);
+            send_event(
+                &event_tx,
+                scope,
+                AgentEvent::Error {
+                    message: err.to_string(),
+                },
+            );
+            return finish(
+                history,
+                todo_list,
+                goal_workflow,
+                false,
+                &event_tx,
+                scope,
+                started,
+            );
         }
     };
     let sender = process.sender();
@@ -183,11 +206,26 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
             &event_tx,
             scope,
             AgentEvent::Error {
-                message: format!("{err}{}", if detail.is_empty() { String::new() } else { format!("\n{detail}") }),
+                message: format!(
+                    "{err}{}",
+                    if detail.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n{detail}")
+                    }
+                ),
             },
         );
         process.shutdown(Duration::from_secs(1)).await;
-        return finish(history, todo_list, goal_workflow, false, &event_tx, scope, started);
+        return finish(
+            history,
+            todo_list,
+            goal_workflow,
+            false,
+            &event_tx,
+            scope,
+            started,
+        );
     }
     sender.send(&json!({
         "type": "user",
@@ -247,7 +285,10 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
     if got_result && !interrupted {
         // Refresh the plan pill from the same process: no extra start-up.
         if let Ok(usage) = sender
-            .request(json!({ "subtype": "get_usage", "skip_behaviors": true }), REQUEST_TIMEOUT)
+            .request(
+                json!({ "subtype": "get_usage", "skip_behaviors": true }),
+                REQUEST_TIMEOUT,
+            )
             .await
         {
             sinew_anthropic::record_usage(&usage);
@@ -275,7 +316,15 @@ pub(super) async fn run_claude_code_turn(ctx: TurnContext) -> TurnOutput {
     if interrupted {
         send_event(&event_tx, scope, AgentEvent::Interrupted);
     }
-    finish(history, todo_list, goal_workflow, interrupted, &event_tx, scope, started)
+    finish(
+        history,
+        todo_list,
+        goal_workflow,
+        interrupted,
+        &event_tx,
+        scope,
+        started,
+    )
 }
 
 async fn sleep_until(deadline: Option<tokio::time::Instant>) {
@@ -324,8 +373,14 @@ fn resume_point(history: &[ChatMessage]) -> (Option<SessionRecord>, usize) {
         let meta = part_meta(part)?.get(SESSION_META)?;
         Some(SessionRecord {
             session_id: meta.get("session_id")?.as_str()?.to_string(),
-            message_uuid: meta.get("message_uuid").and_then(Value::as_str).map(str::to_string),
-            conversation: meta.get("conversation").and_then(Value::as_str).map(str::to_string),
+            message_uuid: meta
+                .get("message_uuid")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            conversation: meta
+                .get("conversation")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         })
     });
     let start = history[index..]
@@ -435,7 +490,12 @@ impl Turn {
         send_event(&self.event_tx, self.scope.as_ref(), event);
     }
 
-    fn on_message(&mut self, message: &Value, history: &mut Vec<ChatMessage>, todo: &mut TodoListState) {
+    fn on_message(
+        &mut self,
+        message: &Value,
+        history: &mut Vec<ChatMessage>,
+        todo: &mut TodoListState,
+    ) {
         if let Some(session_id) = message["session_id"].as_str().filter(|id| !id.is_empty()) {
             self.session_id = Some(session_id.to_string());
         }
@@ -555,7 +615,9 @@ impl Turn {
                     let text = block["text"].as_str().unwrap_or_default().to_string();
                     if !streamed {
                         self.emit(AgentEvent::TextStarted);
-                        self.emit(AgentEvent::TextChunk { delta: text.clone() });
+                        self.emit(AgentEvent::TextChunk {
+                            delta: text.clone(),
+                        });
                         self.emit(AgentEvent::TextFinished);
                     }
                     self.push_part(Part::Text { text, meta: None });
@@ -578,9 +640,14 @@ impl Turn {
         let input = block.get("input").cloned().unwrap_or(Value::Null);
         // A plan in plan mode is the turn's answer: show it as text.
         if original == "ExitPlanMode" {
-            if let Some(plan) = input["plan"].as_str().filter(|plan| !plan.trim().is_empty()) {
+            if let Some(plan) = input["plan"]
+                .as_str()
+                .filter(|plan| !plan.trim().is_empty())
+            {
                 self.emit(AgentEvent::TextStarted);
-                self.emit(AgentEvent::TextChunk { delta: plan.to_string() });
+                self.emit(AgentEvent::TextChunk {
+                    delta: plan.to_string(),
+                });
                 self.emit(AgentEvent::TextFinished);
                 // Marked so the plan file gets this, not Claude's closing line.
                 self.push_part(Part::Text {
@@ -610,7 +677,12 @@ impl Turn {
         });
     }
 
-    fn on_tool_results(&mut self, message: &Value, history: &mut Vec<ChatMessage>, todo: &mut TodoListState) {
+    fn on_tool_results(
+        &mut self,
+        message: &Value,
+        history: &mut Vec<ChatMessage>,
+        todo: &mut TodoListState,
+    ) {
         let Some(blocks) = message["message"]["content"].as_array() else {
             return;
         };
@@ -619,7 +691,10 @@ impl Turn {
             if block["type"].as_str() != Some("tool_result") {
                 continue;
             }
-            let id = block["tool_use_id"].as_str().unwrap_or_default().to_string();
+            let id = block["tool_use_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let call = self.tool_call(&id, history);
             let Some((name, input)) = call else {
                 continue;
@@ -685,7 +760,10 @@ impl Turn {
             .flat_map(|message| &message.parts)
             .find_map(|part| match part {
                 Part::ToolCall {
-                    id: call, name, input, ..
+                    id: call,
+                    name,
+                    input,
+                    ..
                 } if call == id => Some((name.clone(), input.clone())),
                 _ => None,
             })
@@ -710,16 +788,26 @@ impl Turn {
             });
         }
         if self.call_usage.total_tokens > 0 {
-            send_token_usage_event(&self.event_tx, self.scope.as_ref(), provider, model, self.call_usage);
+            send_token_usage_event(
+                &self.event_tx,
+                self.scope.as_ref(),
+                provider,
+                model,
+                self.call_usage,
+            );
         }
         if message["is_error"].as_bool().unwrap_or(false) && !self.failed && !interrupted {
             let detail = message["result"]
                 .as_str()
                 .map(str::to_string)
                 .or_else(|| {
-                    message["errors"]
-                        .as_array()
-                        .map(|errors| errors.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n"))
+                    message["errors"].as_array().map(|errors| {
+                        errors
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
                 })
                 .unwrap_or_default();
             self.failed = true;
@@ -828,12 +916,17 @@ fn result_content(content: &Value) -> (String, Vec<ToolRunImage>) {
         Value::Array(blocks) => {
             for block in blocks {
                 match block["type"].as_str() {
-                    Some("text") => texts.push(block["text"].as_str().unwrap_or_default().to_string()),
+                    Some("text") => {
+                        texts.push(block["text"].as_str().unwrap_or_default().to_string())
+                    }
                     Some("image") => {
                         let source = &block["source"];
                         if let Some(data) = source["data"].as_str() {
                             images.push(ToolRunImage {
-                                media_type: source["media_type"].as_str().unwrap_or("image/png").to_string(),
+                                media_type: source["media_type"]
+                                    .as_str()
+                                    .unwrap_or("image/png")
+                                    .to_string(),
                                 data: data.to_string(),
                                 path: None,
                             });
@@ -876,7 +969,11 @@ fn map_tool(name: &str, input: &Value) -> (String, Value) {
         ),
         "Read" => (
             tool_names::READ.into(),
-            pick(&[("file_path", "path"), ("offset", "offset"), ("limit", "limit")]),
+            pick(&[
+                ("file_path", "path"),
+                ("offset", "offset"),
+                ("limit", "limit"),
+            ]),
         ),
         "Write" => (
             tool_names::WRITE_FILE.into(),
@@ -903,11 +1000,21 @@ fn map_tool(name: &str, input: &Value) -> (String, Value) {
         }
         "Grep" => (
             tool_names::GREP.into(),
-            pick(&[("pattern", "pattern"), ("path", "path"), ("glob", "include")]),
+            pick(&[
+                ("pattern", "pattern"),
+                ("path", "path"),
+                ("glob", "include"),
+            ]),
         ),
-        "Glob" => (tool_names::GLOB.into(), pick(&[("pattern", "pattern"), ("path", "path")])),
+        "Glob" => (
+            tool_names::GLOB.into(),
+            pick(&[("pattern", "pattern"), ("path", "path")]),
+        ),
         "WebSearch" | "web_search" => (tool_names::WEB_SEARCH.into(), pick(&[("query", "query")])),
-        "WebFetch" => (tool_names::WEB_FETCH.into(), pick(&[("url", "url"), ("prompt", "prompt")])),
+        "WebFetch" => (
+            tool_names::WEB_FETCH.into(),
+            pick(&[("url", "url"), ("prompt", "prompt")]),
+        ),
         "TodoWrite" => (tool_names::TODO_LIST.into(), input.clone()),
         // Claude Code's subagent. Not Sinew's `agent`, which is a team
         // teammate shown as a chat of its own: this one runs inside Claude
@@ -923,7 +1030,10 @@ fn map_tool(name: &str, input: &Value) -> (String, Value) {
 fn tool_summary(name: &str, input: &Value) -> String {
     if name == CLAUDE_SUBAGENT {
         let task = input["description"].as_str().unwrap_or("working");
-        return match input["subagent_type"].as_str().filter(|kind| !kind.is_empty()) {
+        return match input["subagent_type"]
+            .as_str()
+            .filter(|kind| !kind.is_empty())
+        {
             Some(kind) => format!("Subagent ({kind}) · {task}"),
             None => format!("Subagent · {task}"),
         };
@@ -995,7 +1105,12 @@ fn file_change(root: &Path, result: &Value) -> Option<FileChange> {
         }
     }
     for hunk in patch {
-        for line in hunk["lines"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for line in hunk["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             let (kind, text) = match line.chars().next() {
                 Some('+') => {
                     added_lines += 1;
@@ -1040,7 +1155,9 @@ fn relative_path(root: &Path, path: &str) -> String {
     let path = normalize(path);
     let root = root.trim_end_matches('/');
     match path.get(..root.len()) {
-        Some(prefix) if prefix.eq_ignore_ascii_case(root) && path[root.len()..].starts_with('/') => {
+        Some(prefix)
+            if prefix.eq_ignore_ascii_case(root) && path[root.len()..].starts_with('/') =>
+        {
             path[root.len() + 1..].to_string()
         }
         _ => path,
@@ -1085,7 +1202,10 @@ fn exposed_mcp_name(name: &str) -> String {
 
 impl Helpers {
     fn answer(&self, message: Value) {
-        let request_id = message["request_id"].as_str().unwrap_or_default().to_string();
+        let request_id = message["request_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let request = message["request"].clone();
         let sender = self.sender.clone();
         match request["subtype"].as_str() {
@@ -1096,8 +1216,15 @@ impl Helpers {
                 let settings = self.tool_settings.clone();
                 let question = self.question.clone();
                 tokio::spawn(async move {
-                    let answer =
-                        permission(&request, &event_tx, &cancel, &root, &settings, question.as_deref()).await;
+                    let answer = permission(
+                        &request,
+                        &event_tx,
+                        &cancel,
+                        &root,
+                        &settings,
+                        question.as_deref(),
+                    )
+                    .await;
                     sender.respond(&request_id, answer);
                 });
             }
@@ -1142,9 +1269,14 @@ async fn permission(
     }
     if tool == "AskUserQuestion" {
         let Some(question) = question else {
-            return deny("The user cannot answer questions right now; decide yourself.", tool_use_id);
+            return deny(
+                "The user cannot answer questions right now; decide yourself.",
+                tool_use_id,
+            );
         };
-        let result = question.run(tool_use_id, question_input(&input), cancel).await;
+        let result = question
+            .run(tool_use_id, question_input(&input), cancel)
+            .await;
         if result.is_error {
             return deny(result.content, tool_use_id);
         }
@@ -1173,14 +1305,25 @@ async fn permission(
             .cloned()
             .unwrap_or_default();
         let mut answers = Map::new();
-        for (index, asked) in input["questions"].as_array().into_iter().flatten().enumerate() {
+        for (index, asked) in input["questions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
             let Some(text) = asked["question"].as_str() else {
                 continue;
             };
             let answer = given
                 .get(index)
                 .and_then(Value::as_array)
-                .map(|labels| labels.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                .map(|labels| {
+                    labels
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
                 .unwrap_or_default();
             answers.insert(text.to_string(), Value::String(answer));
         }
@@ -1232,8 +1375,13 @@ async fn permission(
             allow(&input, tool_use_id)
         }
         ApprovalReply::Deny { message } => {
-            let mut text = String::from("The user denied permission for this tool call. Do not retry it as is.");
-            if let Some(message) = message.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
+            let mut text = String::from(
+                "The user denied permission for this tool call. Do not retry it as is.",
+            );
+            if let Some(message) = message
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty())
+            {
                 text.push_str(&format!(" The user says: {message}"));
             }
             deny(text, tool_use_id)
@@ -1258,13 +1406,19 @@ async fn mcp_message(message: &Value, tools: &SinewTools) -> Value {
         Some("tools/list") => {
             let mut listed = Vec::new();
             if tools.browser_on {
-                listed.extend(tools.browser.all_descriptors(tools.scripts).into_iter().map(|tool| {
-                    json!({
-                        "name": tool.name,
-                        "description": tool.description,
-                        "inputSchema": tool.input_schema,
-                    })
-                }));
+                listed.extend(
+                    tools
+                        .browser
+                        .all_descriptors(tools.scripts)
+                        .into_iter()
+                        .map(|tool| {
+                            json!({
+                                "name": tool.name,
+                                "description": tool.description,
+                                "inputSchema": tool.input_schema,
+                            })
+                        }),
+                );
             }
             if let Some(image) = &tools.image {
                 let tool = image.descriptor();
@@ -1285,20 +1439,31 @@ async fn mcp_message(message: &Value, tools: &SinewTools) -> Value {
         }
         Some("tools/call") => {
             let name = params["name"].as_str().unwrap_or_default();
-            let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let arguments = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let result = if tools.browser_on && name.starts_with("browser_") {
                 Some(tools.browser.run(name, arguments, tools.scripts).await)
-            } else if let Some(image) = tools.image.as_ref().filter(|_| name == tool_names::CREATE_IMAGE) {
+            } else if let Some(image) = tools
+                .image
+                .as_ref()
+                .filter(|_| name == tool_names::CREATE_IMAGE)
+            {
                 Some(image.run(arguments).await)
             } else {
                 let catalog = tools.mcp.all_tools().await;
-                match catalog.iter().find(|tool| exposed_mcp_name(&tool.name) == name) {
+                match catalog
+                    .iter()
+                    .find(|tool| exposed_mcp_name(&tool.name) == name)
+                {
                     Some(tool) => tools.mcp.call_tool(&tool.name, arguments).await,
                     None => None,
                 }
             };
-            let result = result
-                .unwrap_or_else(|| crate::tool_run::ToolRunResult::err(format!("unknown tool: {name}"), Vec::new()));
+            let result = result.unwrap_or_else(|| {
+                crate::tool_run::ToolRunResult::err(format!("unknown tool: {name}"), Vec::new())
+            });
             let mut content = vec![json!({ "type": "text", "text": result.content })];
             content.extend(result.images.iter().map(|image| {
                 json!({ "type": "image", "data": image.data, "mimeType": image.media_type })
@@ -1347,7 +1512,9 @@ mod tests {
             user("first"),
             assistant(
                 "answer",
-                Some(json!({ SESSION_META: { "session_id": "s1", "message_uuid": "u1", "conversation": "c1" } })),
+                Some(
+                    json!({ SESSION_META: { "session_id": "s1", "message_uuid": "u1", "conversation": "c1" } }),
+                ),
             ),
             user("second"),
         ];
@@ -1374,14 +1541,29 @@ mod tests {
 
     #[test]
     fn maps_claude_code_tools_to_sinew_cards() {
-        let (name, input) = map_tool("Edit", &json!({ "file_path": "/w/src/a.rs", "old_string": "a", "new_string": "b" }));
+        let (name, input) = map_tool(
+            "Edit",
+            &json!({ "file_path": "/w/src/a.rs", "old_string": "a", "new_string": "b" }),
+        );
         assert_eq!(name, "edit_file");
         assert_eq!(input["files"][0]["path"], "/w/src/a.rs");
         assert_eq!(input["files"][0]["edits"][0]["newContent"], "b");
-        assert_eq!(map_tool("Bash", &json!({ "command": "ls" })).1, json!({ "command": "ls" }));
-        assert_eq!(map_tool("mcp__sinew__browser_click", &json!({})).0, "browser_click");
-        assert_eq!(map_tool("mcp__sinew__10kdesign__search", &json!({})).0, "mcp__10kdesign__search");
-        assert_eq!(map_tool("mcp__sinew__create_image", &json!({})).0, "create_image");
+        assert_eq!(
+            map_tool("Bash", &json!({ "command": "ls" })).1,
+            json!({ "command": "ls" })
+        );
+        assert_eq!(
+            map_tool("mcp__sinew__browser_click", &json!({})).0,
+            "browser_click"
+        );
+        assert_eq!(
+            map_tool("mcp__sinew__10kdesign__search", &json!({})).0,
+            "mcp__10kdesign__search"
+        );
+        assert_eq!(
+            map_tool("mcp__sinew__create_image", &json!({})).0,
+            "create_image"
+        );
         let (name, input) = map_tool(
             "AskUserQuestion",
             &json!({ "questions": [{ "question": "Which?", "header": "Pick", "multiSelect": true, "options": [{ "label": "A", "description": "a" }] }] }),
@@ -1420,7 +1602,9 @@ mod tests {
             browser_on: true,
             scripts: false,
             image: Some(Arc::new(CreateImageTool::new(&root))),
-            mcp: Arc::new(McpToolRegistry::new(crate::McpSettings { servers: Vec::new() })),
+            mcp: Arc::new(McpToolRegistry::new(crate::McpSettings {
+                servers: Vec::new(),
+            })),
         };
         let args = vec![
             "--include-partial-messages".to_string(),
@@ -1429,7 +1613,8 @@ mod tests {
             "--model".into(),
             "claude-haiku-4-5".into(),
             "--mcp-config".into(),
-            json!({ "mcpServers": { SINEW_MCP: { "type": "sdk", "name": SINEW_MCP } } }).to_string(),
+            json!({ "mcpServers": { SINEW_MCP: { "type": "sdk", "name": SINEW_MCP } } })
+                .to_string(),
         ];
         let mut process = ClaudeProcess::spawn(&args, &root).expect("claude starts");
         let sender = process.sender();
@@ -1437,7 +1622,10 @@ mod tests {
             let sender = sender.clone();
             async move {
                 let init = sender
-                    .request(json!({ "subtype": "initialize", "sdkMcpServers": [SINEW_MCP] }), Duration::from_secs(60))
+                    .request(
+                        json!({ "subtype": "initialize", "sdkMcpServers": [SINEW_MCP] }),
+                        Duration::from_secs(60),
+                    )
                     .await;
                 sender.send(&json!({
                     "type": "user",
@@ -1459,7 +1647,10 @@ mod tests {
                     let rpc = &message["request"]["message"];
                     mcp_calls.push(rpc["method"].as_str().unwrap_or_default().to_string());
                     let response = mcp_message(rpc, &sinew).await;
-                    sender.respond(message["request_id"].as_str().unwrap(), json!({ "mcp_response": response }));
+                    sender.respond(
+                        message["request_id"].as_str().unwrap(),
+                        json!({ "mcp_response": response }),
+                    );
                 }
                 Some("system") if message["subtype"] == "init" => {
                     tools = message["tools"]
@@ -1479,9 +1670,20 @@ mod tests {
         }
         let init = init.await.unwrap().expect("initialize answered");
         assert!(init["models"].is_array(), "initialize lists models: {init}");
-        assert!(mcp_calls.iter().any(|method| method == "tools/list"), "MCP calls: {mcp_calls:?}");
-        assert!(tools.iter().any(|tool| tool == "mcp__sinew__browser_navigate"), "tools: {tools:?}");
-        assert!(tools.iter().any(|tool| tool == "mcp__sinew__create_image"), "tools: {tools:?}");
+        assert!(
+            mcp_calls.iter().any(|method| method == "tools/list"),
+            "MCP calls: {mcp_calls:?}"
+        );
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool == "mcp__sinew__browser_navigate"),
+            "tools: {tools:?}"
+        );
+        assert!(
+            tools.iter().any(|tool| tool == "mcp__sinew__create_image"),
+            "tools: {tools:?}"
+        );
         let outcome = outcome.expect("a result");
         eprintln!("result: {}", outcome["result"]);
         process.shutdown(Duration::from_secs(2)).await;
@@ -1517,7 +1719,14 @@ mod tests {
         });
         let settings = ToolSettings::default();
         let root = std::env::temp_dir();
-        let asking = permission(&request, &event_tx, &cancel, &root, &settings, Some(&question));
+        let asking = permission(
+            &request,
+            &event_tx,
+            &cancel,
+            &root,
+            &settings,
+            Some(&question),
+        );
         let answering = async {
             for _ in 0..50 {
                 if cancel.answer_question("toolu_q", vec![vec!["Postgres".into()]], true) {
@@ -1530,10 +1739,20 @@ mod tests {
         let (answer, ()) = tokio::join!(asking, answering);
         assert_eq!(answer["behavior"], "deny", "{answer}");
         let message = answer["message"].as_str().unwrap();
-        assert!(message.contains("Postgres") && message.contains("stop_questions"), "{message}");
+        assert!(
+            message.contains("Postgres") && message.contains("stop_questions"),
+            "{message}"
+        );
 
         // A normal answer still goes through as answers.
-        let asking = permission(&request, &event_tx, &cancel, &root, &settings, Some(&question));
+        let asking = permission(
+            &request,
+            &event_tx,
+            &cancel,
+            &root,
+            &settings,
+            Some(&question),
+        );
         let answering = async {
             for _ in 0..50 {
                 if cancel.answer_question("toolu_q", vec![vec!["SQLite".into()]], false) {
@@ -1544,22 +1763,32 @@ mod tests {
         };
         let (answer, ()) = tokio::join!(asking, answering);
         assert_eq!(answer["behavior"], "allow");
-        assert_eq!(answer["updatedInput"]["answers"]["Which database?"], "SQLite");
+        assert_eq!(
+            answer["updatedInput"]["answers"]["Which database?"],
+            "SQLite"
+        );
     }
 
     #[test]
     fn claude_subagents_are_plain_cards_not_team_chats() {
-        let input = json!({ "description": "Find the bug", "subagent_type": "Explore", "prompt": "…" });
+        let input =
+            json!({ "description": "Find the bug", "subagent_type": "Explore", "prompt": "…" });
         let (name, mapped) = map_tool("Agent", &input);
         assert_eq!(name, CLAUDE_SUBAGENT);
         assert_ne!(tool_names::canonical_tool_name(&name), tool_names::AGENT);
-        assert_eq!(tool_summary(&name, &mapped), "Subagent (Explore) · Find the bug");
+        assert_eq!(
+            tool_summary(&name, &mapped),
+            "Subagent (Explore) · Find the bug"
+        );
         assert_eq!(map_tool("Task", &input).0, CLAUDE_SUBAGENT);
     }
 
     #[test]
     fn user_mcp_tool_names_fit_claude_codes_limit() {
-        assert_eq!(exposed_mcp_name("mcp__10kdesign__search"), "10kdesign__search");
+        assert_eq!(
+            exposed_mcp_name("mcp__10kdesign__search"),
+            "10kdesign__search"
+        );
         let long = format!("mcp__server__{}", "x".repeat(60));
         let exposed = exposed_mcp_name(&long);
         assert!(SINEW_MCP_PREFIX.len() + exposed.len() <= 64, "{exposed}");

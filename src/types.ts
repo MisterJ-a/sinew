@@ -328,6 +328,16 @@ export type OpenAiProviderStatus = {
 };
 
 /// Claude runs through the user's own Claude Code; this mirrors its sign-in.
+/// Where Unharnessed is installed. Sinew never signs in for it: the user
+/// signs in to its providers in Unharnessed itself.
+export type UnharnessedStatus = {
+  installed: boolean;
+  /// The native executable, when there is one.
+  nativePath: string | null;
+  inWsl: boolean;
+  version: string | null;
+};
+
 export type AnthropicProviderStatus = {
   connected: boolean;
   connectionState: ProviderConnectionState;

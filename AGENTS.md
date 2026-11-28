@@ -46,6 +46,13 @@ Code map:
 │   └── workflows
 │       └── release.yml
 ├── crates
+│   ├── sinew-acp
+│   │   ├── Cargo.toml
+│   │   └── src
+│   │       ├── lib.rs
+│   │       ├── process.rs
+│   │       ├── provider.rs
+│   │       └── unharnessed.rs
 │   ├── sinew-anthropic
 │   │   ├── Cargo.toml
 │   │   └── src
@@ -74,7 +81,8 @@ Code map:
 │   │       │   ├── tool_dispatch.rs
 │   │       │   ├── tool_preflight.rs
 │   │       │   ├── tool_summary.rs
-│   │       │   └── turn.rs
+│   │       │   ├── turn.rs
+│   │       │   └── unharnessed.rs
 │   │       ├── bash.rs
 │   │       ├── browser.rs
 │   │       ├── commands.rs

@@ -13,6 +13,7 @@ mod tool_dispatch;
 mod tool_preflight;
 mod tool_summary;
 mod turn;
+mod unharnessed;
 
 pub use cancel::{ApprovalReply, EngineCommand, QuestionReply, TurnCancel};
 pub use clean_context::clean_context_descriptor;

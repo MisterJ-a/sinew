@@ -178,6 +178,16 @@ impl McpToolRegistry {
         self.settings.browse_enabled()
     }
 
+    /// The servers turned on, for an agent that runs its own MCP clients.
+    pub fn enabled_servers(&self) -> Vec<McpServerConfig> {
+        self.settings
+            .servers
+            .iter()
+            .filter(|server| server.enabled)
+            .cloned()
+            .collect()
+    }
+
     pub async fn refresh_catalog(&self, history: &[ChatMessage]) -> Vec<ToolDescriptor> {
         let mut next_bindings = HashMap::new();
 
@@ -614,7 +624,13 @@ async fn server_with_new_token(server: &McpServerConfig) -> Result<Option<McpSer
         .headers
         .iter()
         .find(is_auth)
-        .map(|header| header.value.trim().trim_start_matches("Bearer ").to_string())
+        .map(|header| {
+            header
+                .value
+                .trim()
+                .trim_start_matches("Bearer ")
+                .to_string()
+        })
         .unwrap_or_default();
     let Some(token) = crate::mcp_oauth::renew_rejected_token(&server.id, &rejected).await? else {
         return Ok(None);
@@ -927,20 +943,32 @@ const BROWSE_PACKAGE: &str = "@opencode/browse";
 pub fn is_browse_server(server: &McpServerConfig) -> bool {
     server.id == BROWSE_SERVER_ID
         || server.name.eq_ignore_ascii_case("browse")
-        || server.args.iter().any(|arg| arg.starts_with(BROWSE_PACKAGE))
+        || server
+            .args
+            .iter()
+            .any(|arg| arg.starts_with(BROWSE_PACKAGE))
 }
 
 /// The Browse server config for this machine. On Windows it runs Windows'
 /// own `node.exe`: Browse must reach the extension in the Windows Chrome, and
 /// in WSL mode Sinew would run a plain `npx` inside WSL.
 pub fn browse_server_config(enabled: bool) -> McpServerConfig {
-    let mut args = vec!["-y".to_string(), BROWSE_PACKAGE.to_string(), "mcp".to_string()];
+    let mut args = vec![
+        "-y".to_string(),
+        BROWSE_PACKAGE.to_string(),
+        "mcp".to_string(),
+    ];
     let mut command = "npx".to_string();
     #[cfg(windows)]
     if let Some(node) = windows_node_executable() {
         let npx_cli = node
             .parent()
-            .map(|dir| dir.join("node_modules").join("npm").join("bin").join("npx-cli.js"))
+            .map(|dir| {
+                dir.join("node_modules")
+                    .join("npm")
+                    .join("bin")
+                    .join("npx-cli.js")
+            })
             .filter(|path| path.is_file());
         if let Some(npx_cli) = npx_cli {
             command = node.display().to_string();
@@ -989,7 +1017,11 @@ impl McpSettings {
 
     /// Turns Browse on, adding it first if needed.
     pub fn enable_browse(&mut self) {
-        match self.servers.iter_mut().find(|server| is_browse_server(server)) {
+        match self
+            .servers
+            .iter_mut()
+            .find(|server| is_browse_server(server))
+        {
             Some(server) => server.enabled = true,
             None => self.servers.push(browse_server_config(true)),
         }

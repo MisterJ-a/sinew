@@ -408,8 +408,15 @@ mod repair_tool_results {
                     .iter()
                     .map(|part| match part {
                         Part::ToolCall { id, .. } => format!("call:{id}"),
-                        Part::ToolResult { tool_call_id, is_error, .. } => {
-                            format!("{}:{tool_call_id}", if *is_error { "missing" } else { "result" })
+                        Part::ToolResult {
+                            tool_call_id,
+                            is_error,
+                            ..
+                        } => {
+                            format!(
+                                "{}:{tool_call_id}",
+                                if *is_error { "missing" } else { "result" }
+                            )
                         }
                         Part::Text { text, .. } => format!("text:{text}"),
                         _ => "other".into(),

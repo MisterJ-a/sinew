@@ -5,6 +5,7 @@ import type {
   ActiveTurnSummary,
   AgentMode,
   AnthropicProviderStatus,
+  UnharnessedStatus,
   BrowserPick,
   BrowserViewTab,
   GithubRemoteChange,
@@ -547,6 +548,9 @@ export const api = {
   },
   disconnectOpenAiProvider() {
     return invoke<OpenAiProviderStatus>("disconnect_openai_provider");
+  },
+  getUnharnessedStatus() {
+    return invoke<UnharnessedStatus>("get_unharnessed_status");
   },
   getAnthropicProviderStatus() {
     return invoke<AnthropicProviderStatus>("get_anthropic_provider_status");

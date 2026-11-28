@@ -61,8 +61,14 @@ pub(super) fn summarize_tool(name: &str, input: &Value) -> String {
         return format!("Grep in {scope}");
     }
     if name == tool_names::MEMORY {
-        let action = input.get("action").and_then(|value| value.as_str()).unwrap_or("list");
-        let scope = input.get("scope").and_then(|value| value.as_str()).unwrap_or("");
+        let action = input
+            .get("action")
+            .and_then(|value| value.as_str())
+            .unwrap_or("list");
+        let scope = input
+            .get("scope")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
         return match action {
             "add" => format!("Remember ({scope})"),
             "update" => format!("Update {scope} memory"),

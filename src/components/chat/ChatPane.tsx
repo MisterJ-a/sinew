@@ -50,7 +50,6 @@ import {
   PROVIDERS,
   THINKING_LEVELS,
   availableModelsForProviders,
-  goFamilyLabel,
   modelIdFromRef,
   modelRefFromId,
   modelsForPicker,
@@ -63,6 +62,11 @@ import {
   type ModeModelSelections,
   type ModelId,
   useEnabledEarlierModels,
+  useUnharnessedOnly,
+  modelScopeOf,
+  modelGroupLabel,
+  MODEL_SCOPES,
+  type ModelScope,
 } from "../../lib/models";
 import type {
   AgentMode,
@@ -620,7 +624,7 @@ export function ChatPane({
   const [modelOpen, setModelOpen] = useState(false);
   // OpenCode Go adds ~30 models; this scopes the picker so they don't drown the
   // rest. Only shown when OpenCode Go models are present.
-  const [modelScope, setModelScope] = useState<"standard" | "opencode">("standard");
+  const [modelScope, setModelScope] = useState<ModelScope>("standard");
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const [fastServiceTierEnabled, setFastServiceTierEnabled] = useState(
@@ -866,30 +870,28 @@ export function ChatPane({
     () => modelsWithOpenRouter(openRouterModels, opencodeGoModels, discoveredModels),
     [openRouterModels, opencodeGoModels, discoveredModels],
   );
-  const availableModels = useMemo(
-    () =>
-      availableModelsForProviders(
-        configuredProviders,
-        openRouterModels,
-        opencodeGoModels,
-        discoveredModels,
-      ),
-    [configuredProviders, openRouterModels, opencodeGoModels, discoveredModels],
-  );
-  const hasOpencodeModels = useMemo(
-    () => availableModels.some((m) => m.provider === "opencode-go"),
+  const unharnessedOnly = useUnharnessedOnly();
+  const availableModels = useMemo(() => {
+    const models = availableModelsForProviders(
+      configuredProviders,
+      openRouterModels,
+      opencodeGoModels,
+      discoveredModels,
+    );
+    const unharnessed = models.filter((m) => m.provider === "unharnessed");
+    // "Only Unharnessed" (Settings > Providers), once it lists models.
+    return unharnessedOnly && unharnessed.length > 0 ? unharnessed : models;
+  }, [configuredProviders, openRouterModels, opencodeGoModels, discoveredModels, unharnessedOnly]);
+  // The picker's tabs: OpenCode Go's long lists and Unharnessed's models are
+  // split off from the rest.
+  const modelScopes = useMemo(
+    () => MODEL_SCOPES.filter((scope) => availableModels.some((m) => modelScopeOf(m) === scope.value)),
     [availableModels],
   );
-  // The list actually rendered in the picker: when OpenCode Go is present, the
-  // scope toggle splits its long list off from the rest.
   const visibleModels = useMemo(() => {
-    if (!hasOpencodeModels) return availableModels;
-    return availableModels.filter((m) =>
-      modelScope === "opencode"
-        ? m.provider === "opencode-go"
-        : m.provider !== "opencode-go",
-    );
-  }, [availableModels, hasOpencodeModels, modelScope]);
+    if (modelScopes.length < 2) return availableModels;
+    return availableModels.filter((m) => modelScopeOf(m) === modelScope);
+  }, [availableModels, modelScopes, modelScope]);
 
   const baseModeSelections = useMemo(
     () => selectionsFromSettings(modeModelSettings, activeModel),
@@ -4625,9 +4627,9 @@ export function ChatPane({
                     if (selectorLocked) return;
                     if (!modelOpen)
                       setModelScope(
-                        modelEntry?.provider === "opencode-go"
-                          ? "opencode"
-                          : "standard",
+                        modelEntry
+                          ? modelScopeOf(modelEntry)
+                          : modelScopes[0]?.value ?? "standard",
                       );
                     setModelOpen((o) => !o);
                     setThinkingOpen(false);
@@ -4650,41 +4652,32 @@ export function ChatPane({
                     role="menu"
                     aria-label="Model"
                   >
-                    {hasOpencodeModels && (
+                    {modelScopes.length > 1 && (
                       <div className="composer__popover-scope" role="tablist">
-                        <button
-                          type="button"
-                          role="tab"
-                          className="composer__popover-scope-btn"
-                          data-active={modelScope === "standard"}
-                          aria-selected={modelScope === "standard"}
-                          onClick={() => setModelScope("standard")}
-                        >
-                          Standard
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          className="composer__popover-scope-btn"
-                          data-active={modelScope === "opencode"}
-                          aria-selected={modelScope === "opencode"}
-                          onClick={() => setModelScope("opencode")}
-                        >
-                          OpenCode
-                        </button>
+                        {modelScopes.map((scope) => (
+                          <button
+                            key={scope.value}
+                            type="button"
+                            role="tab"
+                            className="composer__popover-scope-btn"
+                            data-active={modelScope === scope.value}
+                            aria-selected={modelScope === scope.value}
+                            onClick={() => setModelScope(scope.value)}
+                          >
+                            {scope.label}
+                          </button>
+                        ))}
                       </div>
                     )}
                     {pickerModels.map((m, index) => {
                       const selected = m.value === model;
                       const providerIcon =
                         PROVIDERS.find((p) => p.value === m.provider)?.icon;
-                      const family =
-                        m.provider === "opencode-go" ? goFamilyLabel(m) : null;
+                      const family = modelGroupLabel(m);
                       const previous = pickerModels[index - 1];
                       const startsFamily =
                         family !== null &&
-                        (previous?.provider !== "opencode-go" ||
-                          goFamilyLabel(previous) !== family);
+                        (!previous || modelGroupLabel(previous) !== family);
                       return (
                         <Fragment key={m.value}>
                           {startsFamily && (

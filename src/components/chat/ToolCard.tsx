@@ -1291,6 +1291,17 @@ export function ToolCard({
       ? (meta.permission as "blocked" | "denied")
       : null;
   const isBash = canonicalName === "bash" || canonicalName === "bash_input";
+  // A cell of Unharnessed's Python kernel: its code, not the JSON input.
+  const isPython = canonicalName === "python";
+  const pythonCode = (() => {
+    if (!isPython || !argsPretty) return null;
+    try {
+      const parsed = JSON.parse(argsPretty) as { code?: unknown };
+      return typeof parsed.code === "string" ? parsed.code : null;
+    } catch {
+      return null;
+    }
+  })();
   const isGlob = canonicalName === "glob";
   const isGrep = canonicalName === "grep";
   const isEditFile = canonicalName === "edit_file";
@@ -1402,6 +1413,12 @@ export function ToolCard({
       : null;
   const mcpTitle = isMcp ? mcpTitleParts(name, summary) : null;
   const bashTitle = isBash && command ? command : null;
+  // The cell's first line of code (a reloaded card has no summary of it).
+  const pythonTitle =
+    pythonCode
+      ?.split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0 && !line.startsWith("#")) ?? null;
   const editingTitle = showEditingTitle
     ? `Editing ${editingPaths.length} file${editingPaths.length > 1 ? "s" : ""}`
     : null;
@@ -1409,6 +1426,8 @@ export function ToolCard({
     ? editingTitle
     : bashTitle
     ? bashTitle
+    : pythonTitle
+    ? pythonTitle
     : isSubAgent
     ? subAgentToolTitle(summary, subAgentName)
     : isTeamMessage
@@ -1499,6 +1518,8 @@ export function ToolCard({
           <span className="tool-card__glyph">
             {isBash ? (
               <TerminalGlyph />
+            ) : isPython ? (
+              <Icon icon="simple-icons:python" width={11} height={11} />
             ) : isGlob || isGrep ? (
               <AsteriskGlyph />
             ) : isBrowser ? (
@@ -1630,6 +1651,8 @@ export function ToolCard({
             />
           ) : isBash && command ? (
             <pre className="tool-card__code">{command}</pre>
+          ) : pythonCode !== null ? (
+            <pre className="tool-card__code">{pythonCode}</pre>
           ) : displayArgsPretty ? (
             <pre className="tool-card__code">{displayArgsPretty}</pre>
           ) : null}

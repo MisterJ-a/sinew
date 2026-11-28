@@ -248,6 +248,15 @@ pub fn run() {
         mcp_login: Arc::new(Mutex::new(None)),
     };
 
+    // Unharnessed may be installed only inside WSL, which takes a moment to
+    // ask: it joins the providers once found.
+    {
+        let providers = state.providers.clone();
+        tauri::async_runtime::spawn(async move {
+            providers::refresh_unharnessed_provider(&providers).await;
+        });
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -484,6 +493,7 @@ pub fn run() {
             providers::start_anthropic_oauth_login,
             providers::cancel_anthropic_oauth_login,
             providers::disconnect_anthropic_provider,
+            providers::get_unharnessed_status,
             providers::get_google_provider_status,
             providers::start_google_oauth_login,
             providers::cancel_google_oauth_login,

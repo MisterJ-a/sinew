@@ -770,12 +770,19 @@ mod tests {
             .chain([OFFLINE_ACCESS.to_string()])
             .collect();
         assert_eq!(
-            scopes_to_request(Some("user:read account:read"), vec!["x".into()], advertised.clone()),
+            scopes_to_request(
+                Some("user:read account:read"),
+                vec!["x".into()],
+                advertised.clone()
+            ),
             ["user:read", "account:read", OFFLINE_ACCESS]
         );
         assert_eq!(scopes_to_request(None, vec!["mcp".into()], vec![]), ["mcp"]);
         // Nothing narrower and too long for a URL: let the server decide.
-        assert_eq!(scopes_to_request(None, vec![], advertised), [OFFLINE_ACCESS]);
+        assert_eq!(
+            scopes_to_request(None, vec![], advertised),
+            [OFFLINE_ACCESS]
+        );
     }
 
     /// Against the real servers; signs nothing in.
@@ -783,10 +790,24 @@ mod tests {
     #[ignore = "needs the network"]
     async fn real_servers_give_a_url_short_enough_to_open() {
         let http = reqwest::Client::new();
-        for server in ["https://mcp.cloudflare.com/mcp", "https://10kdesign.xyz/api/mcp"] {
+        for server in [
+            "https://mcp.cloudflare.com/mcp",
+            "https://10kdesign.xyz/api/mcp",
+        ] {
             let meta = discover(&http, server).await.unwrap();
-            let url = build_authorize_url(&meta, "client", "http://localhost:1/callback", "c", "s", None);
-            eprintln!("{server}: {} chars, scopes {:?}", url.len(), meta.scopes_supported);
+            let url = build_authorize_url(
+                &meta,
+                "client",
+                "http://localhost:1/callback",
+                "c",
+                "s",
+                None,
+            );
+            eprintln!(
+                "{server}: {} chars, scopes {:?}",
+                url.len(),
+                meta.scopes_supported
+            );
             assert!(url.len() < 4096);
         }
     }
@@ -797,6 +818,8 @@ mod tests {
             "OAuth token endpoint returned 400 Bad Request: {\"error\":\"invalid_grant\"}"
         ));
         assert!(!refresh_was_refused("token refresh request failed"));
-        assert!(!refresh_was_refused("OAuth token endpoint returned 503 Service Unavailable: "));
+        assert!(!refresh_was_refused(
+            "OAuth token endpoint returned 503 Service Unavailable: "
+        ));
     }
 }

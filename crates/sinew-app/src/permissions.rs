@@ -826,7 +826,10 @@ fn is_inside_temp_dir(path: &str) -> bool {
         "$env:temp/",
         "$env:tmp/",
     ];
-    if TEMP_DIRS.iter().any(|dir| path.starts_with(dir) && path.len() > dir.len()) {
+    if TEMP_DIRS
+        .iter()
+        .any(|dir| path.starts_with(dir) && path.len() > dir.len())
+    {
         return true;
     }
     // C:/Users/<name>/AppData/Local/Temp/… and ~/AppData/Local/Temp/…
@@ -976,7 +979,13 @@ rm -rf /tmp/nostrain-shots /tmp/ui.xcresult; TEST_RUNNER_SHOTS=/tmp/nostrain-sho
 
     #[test]
     fn full_access_never_asks_but_still_blocks() {
-        let full = |command| shell(PermissionMode::FullAccess, &PermissionRules::default(), command);
+        let full = |command| {
+            shell(
+                PermissionMode::FullAccess,
+                &PermissionRules::default(),
+                command,
+            )
+        };
         assert_eq!(full("rm -rf ~/Documents"), Decision::Allow);
         assert_eq!(full("git push --force"), Decision::Allow);
         assert!(matches!(full("rm -rf /"), Decision::Deny { .. }));
@@ -987,7 +996,10 @@ rm -rf /tmp/nostrain-shots /tmp/ui.xcresult; TEST_RUNNER_SHOTS=/tmp/nostrain-sho
         };
         let full_with = |command| shell(PermissionMode::FullAccess, &rules, command);
         assert!(matches!(full_with("npm publish"), Decision::Ask { .. }));
-        assert!(matches!(full_with("git push origin main"), Decision::Deny { .. }));
+        assert!(matches!(
+            full_with("git push origin main"),
+            Decision::Deny { .. }
+        ));
     }
 
     #[test]

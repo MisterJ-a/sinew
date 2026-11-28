@@ -102,7 +102,9 @@ pub(super) fn repair_missing_tool_results(history: &mut Vec<ChatMessage>) {
         if message.role == Role::User {
             // Results here have no call right before them.
             let mut message = message.clone();
-            message.parts.retain(|part| !matches!(part, Part::ToolResult { .. }));
+            message
+                .parts
+                .retain(|part| !matches!(part, Part::ToolResult { .. }));
             if !message.parts.is_empty() {
                 repaired.push(message);
             }
@@ -120,7 +122,9 @@ pub(super) fn repair_missing_tool_results(history: &mut Vec<ChatMessage>) {
             let mut rest = next.clone();
             rest.parts.retain(|part| match part {
                 Part::ToolResult { tool_call_id, .. } if ids.contains(tool_call_id) => {
-                    results.entry(tool_call_id.clone()).or_insert_with(|| part.clone());
+                    results
+                        .entry(tool_call_id.clone())
+                        .or_insert_with(|| part.clone());
                     false
                 }
                 // A result for no call of this message is invalid anywhere.
@@ -138,7 +142,10 @@ pub(super) fn repair_missing_tool_results(history: &mut Vec<ChatMessage>) {
                 .into_iter()
                 .map(|id| {
                     results.remove(&id).unwrap_or_else(|| {
-                        interrupted_tool_result(id, "tool call was interrupted before a result was saved")
+                        interrupted_tool_result(
+                            id,
+                            "tool call was interrupted before a result was saved",
+                        )
                     })
                 })
                 .collect(),
@@ -189,7 +196,6 @@ fn tool_call_ids(message: &ChatMessage) -> Vec<String> {
         })
         .collect()
 }
-
 
 fn interrupted_tool_result(id: String, content: &'static str) -> Part {
     Part::ToolResult {

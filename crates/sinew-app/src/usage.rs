@@ -167,7 +167,12 @@ fn parse_price(pricing: &Value) -> Option<Price> {
 /// Parse OpenRouter's `/models` body into a price book.
 pub fn parse_openrouter_catalog(body: &Value, fetched_at_ms: i64) -> PriceBook {
     let mut models = BTreeMap::new();
-    for model in body.get("data").and_then(Value::as_array).into_iter().flatten() {
+    for model in body
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let Some(id) = model.get("id").and_then(Value::as_str) else {
             continue;
         };
@@ -378,7 +383,10 @@ pub fn estimate_cost(
         return (None, None);
     };
     match resolve_price(&book, provider, model) {
-        Some((id, price)) => (Some(cost_with(price, provider, usage)), Some(id.to_string())),
+        Some((id, price)) => (
+            Some(cost_with(price, provider, usage)),
+            Some(id.to_string()),
+        ),
         None => (None, None),
     }
 }
@@ -588,7 +596,8 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<UsageRecord> {
     })
 }
 
-const SELECT_COLUMNS: &str = "select ts_ms, workspace_id, conversation_id, agent, provider, model, \
+const SELECT_COLUMNS: &str =
+    "select ts_ms, workspace_id, conversation_id, agent, provider, model, \
      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, \
      cost_usd, billing, priced_as from usage_events";
 
@@ -634,7 +643,9 @@ impl AppStore {
     fn usage_records_since(&self, since_ms: i64) -> Result<Vec<UsageRecord>> {
         let conn = self.connection()?;
         let mut statement = conn
-            .prepare(&format!("{SELECT_COLUMNS} where ts_ms >= ?1 order by ts_ms"))
+            .prepare(&format!(
+                "{SELECT_COLUMNS} where ts_ms >= ?1 order by ts_ms"
+            ))
             .context("unable to query usage")?;
         let records = statement
             .query_map(params![since_ms], row_to_record)
@@ -656,7 +667,10 @@ impl AppStore {
         let mut by_day = BTreeMap::<String, UsageTotals>::new();
         for record in &records {
             summary.totals.add(record);
-            by_provider.entry(record.provider.clone()).or_default().add(record);
+            by_provider
+                .entry(record.provider.clone())
+                .or_default()
+                .add(record);
             by_model
                 .entry(format!("{}/{}", record.provider, record.model))
                 .or_default()
@@ -845,10 +859,8 @@ mod tests {
 
     #[test]
     fn records_roll_up_by_billing_model_and_day() -> Result<()> {
-        let path = std::env::temp_dir().join(format!(
-            "sinew-usage-test-{}.sqlite3",
-            uuid::Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("sinew-usage-test-{}.sqlite3", uuid::Uuid::new_v4()));
         let store = AppStore::open_at(&path)?;
         let settings = UsageSettings::default();
         let usage = Usage {
@@ -857,13 +869,25 @@ mod tests {
             ..Default::default()
         };
         let mut metered = UsageRecord::new(
-            "C:\\code\\app", "c1", None, "deepseek", "deepseek-flash", &usage,
-            Billing::Metered, &settings,
+            "C:\\code\\app",
+            "c1",
+            None,
+            "deepseek",
+            "deepseek-flash",
+            &usage,
+            Billing::Metered,
+            &settings,
         );
         metered.cost_usd = Some(0.5);
         let mut plan = UsageRecord::new(
-            "C:\\code\\app", "c1", Some("explorer".into()), "anthropic", "claude-opus-5-5",
-            &usage, Billing::Subscription, &settings,
+            "C:\\code\\app",
+            "c1",
+            Some("explorer".into()),
+            "anthropic",
+            "claude-opus-5-5",
+            &usage,
+            Billing::Subscription,
+            &settings,
         );
         plan.cost_usd = Some(2.0);
         let mut unpriced = plan.clone();
