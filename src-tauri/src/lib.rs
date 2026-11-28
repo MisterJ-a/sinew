@@ -253,7 +253,14 @@ pub fn run() {
     {
         let providers = state.providers.clone();
         tauri::async_runtime::spawn(async move {
-            providers::refresh_unharnessed_provider(&providers).await;
+            // Right after Windows starts, WSL can take longer than one check
+            // allows: ask again a few times before giving up.
+            for attempt in 0..5u64 {
+                if providers::refresh_unharnessed_provider(&providers).await.installed {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(15 * (attempt + 1))).await;
+            }
         });
     }
 

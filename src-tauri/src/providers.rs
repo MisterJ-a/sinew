@@ -1549,6 +1549,8 @@ pub(super) async fn list_opencode_go_models() -> std::result::Result<Vec<String>
 /// How long a successful live model listing is reused before asking the
 /// providers again.
 const DISCOVERED_MODELS_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+/// How soon a listing still waiting on a slow provider is asked again.
+const RETRY_PENDING_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
 const DISCOVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 type DiscoveredModels = HashMap<String, Vec<sinew_core::DiscoveredModel>>;
@@ -1567,6 +1569,7 @@ fn discovered_models_cache() -> &'static StdMutex<Option<(std::time::Instant, Di
 /// is kept across transient failures.
 #[tauri::command]
 pub(super) async fn list_discovered_models(
+    state: State<'_, DesktopState>,
     force: Option<bool>,
 ) -> std::result::Result<DiscoveredModels, String> {
     if !force.unwrap_or(false) {
@@ -1614,6 +1617,18 @@ pub(super) async fn list_discovered_models(
         .ok()
         .and_then(|cache| cache.as_ref().map(|(_, models)| models.clone()))
         .unwrap_or_default();
+    // Unharnessed's first listing starts the agent (in WSL, maybe WSL itself)
+    // and can outlast the timeout; it then finishes in the background, so
+    // this listing is asked again soon instead of kept for hours.
+    let unharnessed_pending = results.5.1.is_none();
+    if results.5.1.as_ref().is_some_and(|models| !models.is_empty()) {
+        // Found though the start-up check missed it (WSL was still starting).
+        if let Ok(mut providers) = state.providers.lock() {
+            providers
+                .entry(sinew_acp::PROVIDER_ID.into())
+                .or_insert_with(|| Arc::new(sinew_acp::UnharnessedProvider::new()) as Arc<dyn Provider>);
+        }
+    }
     let mut merged = DiscoveredModels::new();
     for (provider, models) in [results.0, results.1, results.2, results.3, results.4, results.5] {
         let models = models.or_else(|| previous.get(provider).cloned());
@@ -1623,7 +1638,14 @@ pub(super) async fn list_discovered_models(
         }
     }
     if let Ok(mut cache) = discovered_models_cache().lock() {
-        *cache = Some((std::time::Instant::now(), merged.clone()));
+        let now = std::time::Instant::now();
+        let fetched_at = if unharnessed_pending {
+            now.checked_sub(DISCOVERED_MODELS_TTL - RETRY_PENDING_AFTER)
+                .unwrap_or(now)
+        } else {
+            now
+        };
+        *cache = Some((fetched_at, merged.clone()));
     }
     Ok(merged)
 }

@@ -115,7 +115,8 @@ async fn wsl_output(line: &str) -> Option<String> {
     let mut command = Command::new("wsl.exe");
     command.args(["--", "bash", "-lc", line]).kill_on_drop(true);
     hide_window(&mut command);
-    let output = tokio::time::timeout(Duration::from_secs(20), command.output())
+    // A cold WSL (just after Windows starts) can take most of a minute.
+    let output = tokio::time::timeout(Duration::from_secs(60), command.output())
         .await
         .ok()?
         .ok()?;

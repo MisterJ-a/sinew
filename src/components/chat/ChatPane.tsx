@@ -67,6 +67,7 @@ import {
   modelGroupLabel,
   MODEL_SCOPES,
   type ModelScope,
+  planProviderOf,
 } from "../../lib/models";
 import type {
   AgentMode,
@@ -4808,7 +4809,7 @@ export function ChatPane({
                 subscribeEvents={subscribeEvents}
               />
               <PlanUsageRing
-                provider={modelEntry?.provider ?? activeModel.provider}
+                provider={modelEntry ? planProviderOf(modelEntry) : activeModel.provider}
                 subscribeEvents={subscribeEvents}
               />
               {/* Compaction sits next to the context meter it empties. */}

@@ -18,6 +18,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.57",
+    date: "2026-11-28",
+    items: [
+      {
+        icon: "solar:infinity-bold",
+        title: "Unharnessed found after Windows starts",
+        body: "When Sinew opens before WSL is ready, it keeps looking for Unharnessed instead of leaving its models out until the next launch.",
+      },
+      {
+        icon: "solar:pie-chart-2-bold-duotone",
+        title: "Plan limits for Unharnessed models",
+        body: "Unharnessed models on Claude, ChatGPT or OpenCode Go show the plan limit ring, like the same models run by Sinew.",
+      },
+    ],
+  },
+  {
     version: "0.2.56",
     date: "2026-11-28",
     items: [

@@ -755,6 +755,17 @@ export function modelScopeOf(model: ModelEntry): ModelScope {
   return "standard";
 }
 
+/// The provider whose plan limits a model uses up: an Unharnessed model on
+/// Claude counts against the Claude plan, on ChatGPT against ChatGPT's.
+export function planProviderOf(model: ModelEntry | undefined): string | undefined {
+  if (!model || model.provider !== "unharnessed") return model?.provider;
+  const backend = unharnessedBackend(model);
+  if (backend === "anthropic") return "anthropic";
+  if (backend === "openai-codex") return "openai";
+  if (backend.startsWith("opencode-go")) return "opencode-go";
+  return undefined;
+}
+
 /// Unharnessed's providers, most used first, with a readable name.
 const UNHARNESSED_BACKENDS: readonly (readonly [id: string, label: string])[] = [
   ["anthropic", "Claude"],
