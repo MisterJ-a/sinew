@@ -385,7 +385,7 @@ fn a_claude_plan_counts_even_after_questions_in_the_same_turn() {
         },
         ChatMessage { role: Role::Assistant, parts: vec![say("Plan ready.", None)] },
     ];
-    let artifact = attach_latest_plan_artifact(&root, "conv", &mut history, 0, true)
+    let artifact = attach_latest_plan_artifact(&root, "conv", &mut history, 0, true, false)
         .unwrap()
         .expect("the handed-in plan is saved");
     let saved = std::fs::read_to_string(root.join(&artifact.path)).unwrap();
@@ -393,6 +393,16 @@ fn a_claude_plan_counts_even_after_questions_in_the_same_turn() {
 
     // Questions only: still no plan.
     let mut questions = history[..2].to_vec();
-    assert!(attach_latest_plan_artifact(&root, "conv", &mut questions, 0, true).unwrap().is_none());
+    assert!(attach_latest_plan_artifact(&root, "conv", &mut questions, 0, true, false).unwrap().is_none());
+
+    // Unharnessed asks in its reply: a reply not marked as the plan is not one.
+    let mut asked = vec![
+        ChatMessage { role: Role::User, parts: vec![say("plan it", None)] },
+        ChatMessage {
+            role: Role::Assistant,
+            parts: vec![say("## Findings\n- a\n\n## Questions\n1. Which order?", None)],
+        },
+    ];
+    assert!(attach_latest_plan_artifact(&root, "conv", &mut asked, 0, true, true).unwrap().is_none());
     let _ = std::fs::remove_dir_all(&root);
 }

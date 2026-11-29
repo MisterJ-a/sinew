@@ -340,6 +340,9 @@ pub(super) async fn send_message(
     // the Question loop, so it's safe to always attempt this on plan-mode
     // turns and let that existing guard decide.
     let plan_mode_turn = policy.mode == AgentMode::Plan;
+    // Unharnessed asks its questions in its reply, not with question cards:
+    // only a reply it marked as the plan is one.
+    let plan_must_be_marked = conversation.model.provider == sinew_acp::PROVIDER_ID;
     let before_turn_snapshot_for_checkpoint = before_turn_snapshot;
 
     tauri::async_runtime::spawn(async move {
@@ -393,6 +396,7 @@ pub(super) async fn send_message(
                                     &mut history,
                                     turn_user_history_index,
                                     !question_stop_requested,
+                                    plan_must_be_marked,
                                 ) {
                                     Ok(Some(artifact)) => {
                                         emit_workspace_file_change(
@@ -1383,11 +1387,15 @@ pub(super) fn attach_latest_plan_artifact(
     history: &mut [ChatMessage],
     turn_user_history_index: usize,
     skip_if_question_tool: bool,
+    marked_only: bool,
 ) -> Result<Option<PlanArtifactState>> {
     // A plan handed in explicitly (write_plan, or Claude's ExitPlanMode)
     // counts even when the same turn asked questions first.
     let written = written_plan(history, turn_user_history_index)
         .or_else(|| proposed_plan(history, turn_user_history_index));
+    if written.is_none() && marked_only {
+        return Ok(None);
+    }
     if written.is_none()
         && skip_if_question_tool
         && turn_has_question_tool(history, turn_user_history_index)

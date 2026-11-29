@@ -144,9 +144,11 @@ pub(super) async fn run_unharnessed_turn(ctx: TurnContext) -> TurnOutput {
         goal_workflow,
         bash,
         mcp,
+        question,
         tool_settings,
         event_scope,
         event_tx,
+        cancel,
         mut cmd_rx,
         ..
     } = ctx;
@@ -213,15 +215,6 @@ pub(super) async fn run_unharnessed_turn(ctx: TurnContext) -> TurnOutput {
 
     let sender = live.process.sender();
     let session_id = live.acp_id.clone();
-    let (prompt_tx, mut prompt_rx) = oneshot::channel();
-    {
-        let sender = sender.clone();
-        let params = json!({ "sessionId": session_id, "prompt": prompt });
-        tokio::spawn(async move {
-            let _ = prompt_tx.send(sender.request("session/prompt", params, None).await);
-        });
-    }
-
     let mut turn = Turn {
         event_tx: event_tx.clone(),
         scope: event_scope.clone(),
@@ -231,76 +224,134 @@ pub(super) async fn run_unharnessed_turn(ctx: TurnContext) -> TurnOutput {
         open: None,
         tools: HashMap::new(),
         failed: false,
+        hide_questions: mode == AgentMode::Plan && question.is_some(),
+        shown: 0,
     };
     let process = live.process.clone();
     let mut interrupted = false;
-    let mut deadline: Option<tokio::time::Instant> = None;
-    let mut finished = None;
-    {
-        let mut incoming = process.incoming().lock().await;
-        loop {
-            tokio::select! {
-                biased;
-                command = cmd_rx.recv(), if !interrupted => {
-                    if matches!(command, Some(EngineCommand::Cancel)) {
-                        interrupted = true;
-                        deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
-                        sender.notify("session/cancel", json!({ "sessionId": session_id }));
-                    }
-                }
-                _ = sleep_until(deadline) => break,
-                result = &mut prompt_rx => {
-                    // Updates sent before the answer are already queued.
-                    while let Ok(message) = incoming.try_recv() {
-                        turn.on_incoming(message, &sender, &mut output.history, &mut live.config);
-                    }
-                    finished = Some(result.unwrap_or_else(|_| {
-                        Err(sinew_core::AppError::Provider("Unharnessed exited".into()))
-                    }));
-                    break;
-                }
-                message = incoming.recv() => {
-                    let Some(message) = message else {
-                        // The agent exited: the prompt request fails with it.
-                        let result = (&mut prompt_rx).await.unwrap_or_else(|_| {
-                            Err(sinew_core::AppError::Provider("Unharnessed exited".into()))
-                        });
-                        finished = Some(result);
-                        break;
-                    };
-                    turn.on_incoming(message, &sender, &mut output.history, &mut live.config);
-                }
-            }
-        }
-    }
-
-    turn.close_open();
-    let answered = finished.is_some();
-    match finished {
-        Some(Ok(result)) => match result["stopReason"].as_str() {
-            Some("cancelled") => interrupted = true,
-            Some("refusal") => turn.error("The model refused to answer.".into()),
-            Some("max_tokens") => {
-                turn.error("The answer was cut at the model's output limit.".into())
-            }
-            Some("max_turn_requests") => turn.error(
-                "Unharnessed stopped after its limit of model requests for one turn.".into(),
-            ),
-            _ => {}
-        },
-        Some(Err(err)) if !interrupted => {
-            let detail = process.stderr_tail();
-            turn.error(if process.has_exited() && !detail.trim().is_empty() {
-                format!("{err}\n{detail}")
-            } else {
-                err.to_string()
+    let mut answered;
+    let mut repaired = false;
+    // One prompt, then one more after each questions block the user answers.
+    loop {
+        let (prompt_tx, mut prompt_rx) = oneshot::channel();
+        {
+            let sender = sender.clone();
+            let params = json!({ "sessionId": session_id, "prompt": std::mem::take(&mut prompt) });
+            tokio::spawn(async move {
+                let _ = prompt_tx.send(sender.request("session/prompt", params, None).await);
             });
         }
-        // Cancelled: the agent did not wind down in time, or its answer
-        // was an error caused by the cancel.
-        _ => {}
+        let mut deadline: Option<tokio::time::Instant> = None;
+        let mut finished = None;
+        {
+            let mut incoming = process.incoming().lock().await;
+            loop {
+                tokio::select! {
+                    biased;
+                    command = cmd_rx.recv(), if !interrupted => {
+                        if matches!(command, Some(EngineCommand::Cancel)) {
+                            interrupted = true;
+                            deadline = Some(tokio::time::Instant::now() + INTERRUPT_GRACE);
+                            sender.notify("session/cancel", json!({ "sessionId": session_id }));
+                        }
+                    }
+                    _ = sleep_until(deadline) => break,
+                    result = &mut prompt_rx => {
+                        // Updates sent before the answer are already queued.
+                        while let Ok(message) = incoming.try_recv() {
+                            turn.on_incoming(message, &sender, &mut output.history, &mut live.config);
+                        }
+                        finished = Some(result.unwrap_or_else(|_| {
+                            Err(sinew_core::AppError::Provider("Unharnessed exited".into()))
+                        }));
+                        break;
+                    }
+                    message = incoming.recv() => {
+                        let Some(message) = message else {
+                            // The agent exited: the prompt request fails with it.
+                            let result = (&mut prompt_rx).await.unwrap_or_else(|_| {
+                                Err(sinew_core::AppError::Provider("Unharnessed exited".into()))
+                            });
+                            finished = Some(result);
+                            break;
+                        };
+                        turn.on_incoming(message, &sender, &mut output.history, &mut live.config);
+                    }
+                }
+            }
+        }
+
+        turn.close_open();
+        answered = finished.is_some();
+        let ended = matches!(
+            &finished,
+            Some(Ok(result)) if matches!(result["stopReason"].as_str(), None | Some("end_turn"))
+        );
+        match finished {
+            Some(Ok(result)) => match result["stopReason"].as_str() {
+                Some("cancelled") => interrupted = true,
+                Some("refusal") => turn.error("The model refused to answer.".into()),
+                Some("max_tokens") => {
+                    turn.error("The answer was cut at the model's output limit.".into())
+                }
+                Some("max_turn_requests") => turn.error(
+                    "Unharnessed stopped after its limit of model requests for one turn.".into(),
+                ),
+                _ => {}
+            },
+            Some(Err(err)) if !interrupted => {
+                let detail = process.stderr_tail();
+                turn.error(if process.has_exited() && !detail.trim().is_empty() {
+                    format!("{err}\n{detail}")
+                } else {
+                    err.to_string()
+                });
+            }
+            // Cancelled: the agent did not wind down in time, or its answer
+            // was an error caused by the cancel.
+            _ => {}
+        }
+        turn.flush(&mut output.history);
+
+        let Some(question) = question
+            .as_deref()
+            .filter(|_| ended && turn.hide_questions && !interrupted)
+        else {
+            break;
+        };
+        let start = turn.history_start.min(output.history.len());
+        let Some(asked) = find_questions(&output.history[start..]) else {
+            break;
+        };
+        match asked.parsed.clone() {
+            Ok(input) => {
+                asked.strip(&mut output.history[start..]);
+                match ask(&turn, question, &cancel, input, &mut output.history).await {
+                    Some(answers) => prompt.push(json!({ "type": "text", "text": answers })),
+                    None => {
+                        // Stop dismisses the card too.
+                        if matches!(cmd_rx.try_recv(), Ok(EngineCommand::Cancel)) {
+                            interrupted = true;
+                        }
+                        break;
+                    }
+                }
+            }
+            // The model gets one chance to fix its block; after that, its
+            // questions stay as it wrote them.
+            Err(reason) if !repaired => {
+                repaired = true;
+                asked.strip(&mut output.history[start..]);
+                prompt.push(json!({
+                    "type": "text",
+                    "text": format!(
+                        "Sinew could not show your questions block: {reason}. Send it again, valid, every question with 2 to 4 options. Do not repeat the rest of your reply."
+                    ),
+                }));
+            }
+            Err(_) => break,
+        }
     }
-    turn.flush(&mut output.history);
     if mode == AgentMode::Plan {
         let start = turn.history_start.min(output.history.len());
         mark_plan(&mut output.history[start..]);
@@ -799,29 +850,301 @@ fn prompt_blocks(
     blocks
 }
 
-/// Marks the plan the turn wrote, so the plan file gets it.
+/// Where a plan starts in `text`: its `# Title` line, followed by a
+/// `## Steps` section. Findings and questions are not a plan.
+fn plan_start(text: &str) -> Option<usize> {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("# ") {
+            let rest = &text[offset..];
+            return rest
+                .lines()
+                .any(|line| line.trim().eq_ignore_ascii_case("## steps"))
+                .then_some(offset);
+        }
+        offset += line.len();
+    }
+    None
+}
+
+/// Marks the plan the turn wrote, so the plan file gets it. A line or two
+/// before its title ("Here is the plan:") is split off, so it stays in the
+/// chat but not in the plan file.
 fn mark_plan(turn: &mut [ChatMessage]) {
-    let plan = turn
+    let found = turn
         .iter_mut()
         .rev()
         .filter(|message| message.role == Role::Assistant)
-        .flat_map(|message| message.parts.iter_mut().rev())
-        .find_map(|part| match part {
-            Part::Text { text, meta }
-                if text.trim_start().starts_with("# ") && text.contains("## Steps") =>
-            {
-                Some(meta)
-            }
-            _ => None,
+        .find_map(|message| {
+            let index = message.parts.iter().rposition(
+                |part| matches!(part, Part::Text { text, .. } if plan_start(text).is_some()),
+            )?;
+            Some((message, index))
         });
-    if let Some(meta) = plan {
-        let mut map = match meta.take() {
-            Some(Value::Object(map)) => map,
-            _ => Map::new(),
-        };
-        map.insert("plan_proposal".into(), json!(true));
+    let Some((message, index)) = found else {
+        return;
+    };
+    let Part::Text { text, meta } = &mut message.parts[index] else {
+        return;
+    };
+    let start = plan_start(text).unwrap_or(0);
+    let mut map = match meta.take() {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    map.insert("plan_proposal".into(), json!(true));
+    if start == 0 {
         *meta = Some(Value::Object(map));
+        return;
     }
+    let plan = text.split_off(start);
+    let intro_meta = Some(Value::Object(map.clone())).map(|mut value| {
+        value.as_object_mut().map(|map| map.remove("plan_proposal"));
+        value
+    });
+    *meta = intro_meta;
+    message.parts.insert(
+        index + 1,
+        Part::Text {
+            text: plan,
+            meta: Some(Value::Object(map)),
+        },
+    );
+}
+
+/// Opens the block of questions Sinew shows as the question card.
+const QUESTIONS_FENCE: &str = "```questions";
+
+/// Where the questions block starts in `text`, at the start of a line.
+fn questions_fence(text: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = text[from..].find(QUESTIONS_FENCE) {
+        let at = from + found;
+        let rest = &text[at + QUESTIONS_FENCE.len()..];
+        let line_start = at == 0 || text[..at].ends_with('\n');
+        let fence_line = rest.is_empty() || rest.starts_with(['\n', '\r', ' ']);
+        if line_start && fence_line {
+            return Some(at);
+        }
+        from = at + QUESTIONS_FENCE.len();
+    }
+    None
+}
+
+/// How much of a text being streamed can be shown: up to its questions
+/// block, and not a last line that may still become one.
+fn visible_len(text: &str) -> usize {
+    if let Some(at) = questions_fence(text) {
+        return at;
+    }
+    let line_start = text.rfind('\n').map_or(0, |index| index + 1);
+    let last = &text[line_start..];
+    if !last.is_empty() && QUESTIONS_FENCE.starts_with(last) {
+        line_start
+    } else {
+        text.len()
+    }
+}
+
+/// A questions block found in a turn's reply.
+struct Asked {
+    message: usize,
+    part: usize,
+    /// The block in the part's text, fences included.
+    range: std::ops::Range<usize>,
+    /// The question tool's input, or what is wrong with the block.
+    parsed: Result<Value, String>,
+}
+
+impl Asked {
+    /// Takes the block out of the reply: the question card shows it.
+    fn strip(&self, turn: &mut [ChatMessage]) {
+        let Some(message) = turn.get_mut(self.message) else {
+            return;
+        };
+        if let Some(Part::Text { text, .. }) = message.parts.get_mut(self.part) {
+            text.replace_range(self.range.clone(), "");
+            let kept = text.trim_end().len();
+            text.truncate(kept);
+            if text.is_empty() {
+                message.parts.remove(self.part);
+            }
+        }
+    }
+}
+
+/// The questions block of the turn's last reply.
+fn find_questions(turn: &[ChatMessage]) -> Option<Asked> {
+    let (message, reply) = turn
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, message)| message.role == Role::Assistant)?;
+    let (part, start, text) = reply
+        .parts
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, part)| {
+            let Part::Text { text, .. } = part else {
+                return None;
+            };
+            questions_fence(text).map(|start| (index, start, text))
+        })?;
+    let body_start = text[start..]
+        .find('\n')
+        .map_or(text.len(), |index| start + index + 1);
+    let (body_end, end) = match text[body_start..].find("```") {
+        Some(index) => (body_start + index, body_start + index + 3),
+        // The closing fence was left out.
+        None => (text.len(), text.len()),
+    };
+    Some(Asked {
+        message,
+        part,
+        range: start..end,
+        parsed: parse_questions(&text[body_start..body_end]),
+    })
+}
+
+/// The question tool's input from a questions block.
+fn parse_questions(body: &str) -> Result<Value, String> {
+    let value: Value =
+        serde_json::from_str(body.trim()).map_err(|err| format!("its JSON is invalid ({err})"))?;
+    let list = match &value {
+        Value::Array(list) => list.clone(),
+        Value::Object(object) => object
+            .get("questions")
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or("it must be a JSON array of questions")?,
+        _ => return Err("it must be a JSON array of questions".into()),
+    };
+    if list.is_empty() {
+        return Err("it has no question".into());
+    }
+    let mut questions = Vec::new();
+    for item in &list {
+        let question = item["question"]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .ok_or("a question has no \"question\" text")?;
+        let options: Vec<Value> = item["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|option| {
+                let label = option
+                    .as_str()
+                    .or_else(|| option["label"].as_str())
+                    .map(str::trim)
+                    .filter(|label| !label.is_empty())?;
+                let mut shaped = json!({ "label": label });
+                if let Some(description) = option["description"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                {
+                    shaped["description"] = json!(description);
+                }
+                Some(shaped)
+            })
+            .collect();
+        if options.len() < 2 {
+            return Err(format!(
+                "\"{question}\" has {} option(s), and every question needs 2 to 4",
+                options.len()
+            ));
+        }
+        let multiple = item["multiple"]
+            .as_bool()
+            .or_else(|| item["multiSelect"].as_bool())
+            .unwrap_or(false);
+        questions.push(json!({
+            "question": question,
+            "type": if multiple { "multiple_choice" } else { "single_choice" },
+            "options": options,
+        }));
+    }
+    Ok(json!({ "questions": questions }))
+}
+
+/// Shows the questions as the question card and waits for the user. The
+/// card and its answers join the history like a question tool call. `None`
+/// when the user dismissed it or stopped the turn.
+async fn ask(
+    turn: &Turn,
+    question: &crate::QuestionTool,
+    cancel: &super::cancel::TurnCancel,
+    input: Value,
+    history: &mut Vec<ChatMessage>,
+) -> Option<String> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let id = format!("unharnessed_question_{nanos}");
+    let name = crate::tool_names::QUESTION.to_string();
+    turn.emit(AgentEvent::ToolStarted {
+        id: id.clone(),
+        name: name.clone(),
+    });
+    turn.emit(AgentEvent::ToolReady {
+        id: id.clone(),
+        summary: super::tool_summary::summarize_tool(&name, &input),
+        args_pretty: serde_json::to_string_pretty(&input).unwrap_or_default(),
+    });
+    let call = Part::ToolCall {
+        id: id.clone(),
+        name,
+        input: input.clone(),
+        meta: None,
+    };
+    let in_turn = history.len() > turn.history_start;
+    match history.last_mut() {
+        Some(last) if in_turn && last.role == Role::Assistant => last.parts.push(call),
+        _ => history.push(ChatMessage {
+            role: Role::Assistant,
+            parts: vec![call],
+        }),
+    }
+
+    let result = question.run(&id, input, cancel).await;
+    turn.emit(AgentEvent::ToolFinished {
+        id: id.clone(),
+        output: result.content.clone(),
+        is_error: result.is_error,
+        file_changes: Vec::new(),
+        images: Vec::new(),
+        meta: result.meta.clone(),
+    });
+    let stop = result
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.get("question_stop_requested"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    history.push(ChatMessage {
+        role: Role::User,
+        parts: vec![Part::ToolResult {
+            tool_call_id: id,
+            content: result.content.clone(),
+            images: Vec::new(),
+            is_error: result.is_error,
+            meta: result.meta,
+        }],
+    });
+    if result.is_error {
+        return None;
+    }
+    let mut answers = result.content;
+    if stop {
+        answers.push_str(
+            "\n\n<plan_mode_control action=\"stop_questions\">\nThe user clicked Send and stop questions. Do not ask more questions. Write the complete plan now as your whole reply, starting with its `# <Title>` line.\n</plan_mode_control>",
+        );
+    }
+    Some(answers)
 }
 
 /// Stores the session on this turn's last assistant message.
@@ -874,6 +1197,10 @@ struct Turn {
     /// Tool calls waiting for their result: card name and input.
     tools: HashMap<String, (String, Value)>,
     failed: bool,
+    /// A questions block becomes the question card, so it is not streamed.
+    hide_questions: bool,
+    /// Bytes of the open text part already streamed.
+    shown: usize,
 }
 
 impl Turn {
@@ -963,6 +1290,7 @@ impl Turn {
             match kind {
                 Open::Text => {
                     self.emit(AgentEvent::TextStarted);
+                    self.shown = 0;
                     self.current.push(Part::Text {
                         text: String::new(),
                         meta: None,
@@ -981,6 +1309,10 @@ impl Turn {
         {
             text.push_str(delta);
         }
+        if kind == Open::Text && self.hide_questions {
+            self.stream_shown(false);
+            return;
+        }
         self.emit(match kind {
             Open::Text => AgentEvent::TextChunk {
                 delta: delta.to_string(),
@@ -991,9 +1323,32 @@ impl Turn {
         });
     }
 
+    /// Streams the open text part up to its questions block, holding back a
+    /// last line that may be the block's start; `at_end`, that line too.
+    fn stream_shown(&mut self, at_end: bool) {
+        let Some(Part::Text { text, .. }) = self.current.last() else {
+            return;
+        };
+        let end = if at_end {
+            questions_fence(text).unwrap_or(text.len())
+        } else {
+            visible_len(text)
+        };
+        if end > self.shown {
+            let delta = text[self.shown..end].to_string();
+            self.shown = end;
+            self.emit(AgentEvent::TextChunk { delta });
+        }
+    }
+
     fn close_open(&mut self) {
         match self.open.take() {
-            Some(Open::Text) => self.emit(AgentEvent::TextFinished),
+            Some(Open::Text) => {
+                if self.hide_questions {
+                    self.stream_shown(true);
+                }
+                self.emit(AgentEvent::TextFinished)
+            }
             Some(Open::Thinking) => self.emit(AgentEvent::ThinkingFinished),
             None => {}
         }
@@ -1203,8 +1558,82 @@ mod tests {
             open: None,
             tools: HashMap::new(),
             failed: false,
+            hide_questions: false,
+            shown: 0,
         };
         (turn, events)
+    }
+
+    const ASKED: &str = "J'ai lu la page.\n\n```questions\n[{\"question\": \"Où ?\", \"options\": [{\"label\": \"En bas à droite (Recommended)\", \"description\": \"Flottant\"}, \"Dans le pied de page\"]}, {\"question\": \"Quoi ?\", \"multiple\": true, \"options\": [\"A\", \"B\"]}]\n```\n";
+
+    #[test]
+    fn a_questions_block_becomes_the_question_input() {
+        let turn = vec![ChatMessage {
+            role: Role::Assistant,
+            parts: vec![Part::Text {
+                text: ASKED.into(),
+                meta: None,
+            }],
+        }];
+        let asked = find_questions(&turn).expect("the block is found");
+        let input = asked.parsed.clone().expect("the block is valid");
+        assert_eq!(input["questions"][0]["type"], "single_choice");
+        assert_eq!(
+            input["questions"][0]["options"][0]["description"],
+            "Flottant"
+        );
+        assert_eq!(
+            input["questions"][0]["options"][1]["label"],
+            "Dans le pied de page"
+        );
+        assert_eq!(input["questions"][1]["type"], "multiple_choice");
+
+        let mut turn = turn;
+        asked.strip(&mut turn);
+        assert!(matches!(&turn[0].parts[0], Part::Text { text, .. } if text == "J'ai lu la page."));
+    }
+
+    #[test]
+    fn a_question_without_options_is_refused() {
+        let error =
+            parse_questions(r#"[{"question": "Quel style ?", "options": []}]"#).unwrap_err();
+        assert!(error.contains("2 to 4"), "{error}");
+        assert!(parse_questions("[{\"question\": ").is_err());
+        assert!(questions_fence("```questionsfoo\n").is_none());
+        assert!(questions_fence("a ```questions\n").is_none());
+    }
+
+    #[test]
+    fn the_questions_block_is_not_streamed() {
+        let (mut turn, mut events) = test_turn();
+        turn.hide_questions = true;
+        let mut history = Vec::new();
+        let mut config = ConfigState::default();
+        // Split inside the fence, so the start of it is held back first.
+        for piece in [
+            "J'ai lu la page.\n\n``",
+            "`ques",
+            "tions\n[{\"question\"",
+            ": \"Où ?\"}]\n```\n",
+        ] {
+            turn.on_update(
+                &json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": piece } }),
+                &mut history,
+                &mut config,
+            );
+        }
+        turn.flush(&mut history);
+        let mut streamed = String::new();
+        while let Ok(event) = events.try_recv() {
+            if let AgentEvent::TextChunk { delta } = event {
+                streamed.push_str(&delta);
+            }
+        }
+        assert_eq!(streamed, "J'ai lu la page.\n\n");
+
+        // A fence of another language is streamed once it is known.
+        assert_eq!(visible_len("Voici :\n``"), "Voici :\n".len());
+        assert_eq!(visible_len("Voici :\n```rust"), "Voici :\n```rust".len());
     }
 
     #[test]
@@ -1361,6 +1790,40 @@ mod tests {
         mark_plan(&mut turn);
         assert!(
             matches!(&turn[0].parts[0], Part::Text { meta: Some(meta), .. } if meta["plan_proposal"] == true)
+        );
+    }
+
+    #[test]
+    fn findings_and_questions_are_not_a_plan() {
+        let text = "J'ai lu la landing.\n\n## Constats\n- a\n\n## Questions\n1. Ordre ?";
+        let mut turn = vec![ChatMessage {
+            role: Role::Assistant,
+            parts: vec![Part::Text {
+                text: text.into(),
+                meta: None,
+            }],
+        }];
+        mark_plan(&mut turn);
+        assert!(matches!(&turn[0].parts[0], Part::Text { meta: None, .. }));
+    }
+
+    #[test]
+    fn an_intro_line_stays_out_of_the_plan() {
+        let mut turn = vec![ChatMessage {
+            role: Role::Assistant,
+            parts: vec![Part::Text {
+                text: "Voici le plan :\n\n# Titre\n\n## Steps\n- [ ] a".into(),
+                meta: None,
+            }],
+        }];
+        mark_plan(&mut turn);
+        let parts = &turn[0].parts;
+        assert_eq!(parts.len(), 2);
+        assert!(
+            matches!(&parts[0], Part::Text { text, meta } if text == "Voici le plan :\n\n" && meta.as_ref().map_or(true, |meta| meta.get("plan_proposal").is_none()))
+        );
+        assert!(
+            matches!(&parts[1], Part::Text { text, meta: Some(meta) } if text.starts_with("# Titre") && meta["plan_proposal"] == true)
         );
     }
 }

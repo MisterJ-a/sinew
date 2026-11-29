@@ -210,38 +210,46 @@ pub(super) fn plan_mode_prompt_for_claude_code(plan_mode_prompt: &str) -> String
     )
 }
 
+/// How an agent without Sinew's Question tool asks: a fenced block Sinew
+/// turns into the question card. Options are required, so the user picks
+/// instead of writing every answer.
+pub(super) const QUESTIONS_BLOCK_PROMPT: &str = r#"Sinew shows a questions block as a question card: the user clicks an answer, or types their own. To ask, end your reply with exactly one fenced block like this one:
+
+```questions
+[
+  {"question": "Where should the button appear?", "multiple": false, "options": [
+    {"label": "Bottom right (Recommended)", "description": "Floating, visible once the user scrolls down"},
+    {"label": "In the footer", "description": "Only at the end of the page"}
+  ]}
+]
+```
+
+- Every question must offer 2 to 4 concrete options to pick from, each with a short description of what it implies. Propose options even when the choice seems open: your best guesses, from what you read in the project.
+- Put the option you recommend first and add " (Recommended)" to its label.
+- "multiple": true only when several options can be chosen together.
+- At most 4 questions per block, each one independent of the others.
+- The card already lets the user type their own answer: never add an "Other" option.
+- Write what you found and why you ask before the block, never after it. After the block, stop: the answers come in the next message.
+- Never ask a question in plain text, without a block."#;
+
 /// Plan mode for an agent with neither Sinew's Question tool nor a plan tool
-/// (Unharnessed, over ACP): it asks its questions in its reply, and the plan
-/// is its whole reply. Sent with the user's message.
+/// (Unharnessed, over ACP): it asks with a questions block, shown as the
+/// question card, and the plan is its whole reply. Sent with the user's
+/// message.
 pub(super) fn plan_mode_prompt_for_text_agent(plan_mode_prompt: &str) -> String {
     let rules = effective_plan_mode_prompt(plan_mode_prompt)
-        .replace("by calling the Question tool", "by asking your questions in your reply")
-        .replace("Still use the Question tool.", "Still ask it in your reply.")
-        .replace("a Question loop", "a question loop")
-        .replace("to a Question", "to a question")
-        .replace("the next Question", "the next question")
-        .replace("save it with the write_plan tool", "write it as your whole reply")
-        // There is no question card, so no "Send and stop questions" button:
-        // the user asks for the plan in their own words.
+        .replace("by calling the Question tool", "with a questions block")
         .replace(
-            "until the user explicitly clicks \"Send and stop questions\"",
-            "until the user asks for the plan",
+            "Still use the Question tool.",
+            "Still use a questions block.",
         )
         .replace(
-            "If the user message does not contain <plan_mode_control action=\"stop_questions\">, your turn",
-            "Until the user asks for the plan, your turn",
-        )
-        .replace(
-            "Only when the user message contains <plan_mode_control action=\"stop_questions\">,",
-            "Only when the user asks for the plan,",
+            "save it with the write_plan tool",
+            "write it as your whole reply",
         );
     format!(
-        "<plan_mode>\n{rules}\n</plan_mode>\n\n<plan_format>\n{}\n</plan_format>",
+        "<plan_mode>\n{rules}\n- A user message asking for the plan in their own words counts as <plan_mode_control action=\"stop_questions\">.\n</plan_mode>\n\n<questions_block>\n{QUESTIONS_BLOCK_PROMPT}\n</questions_block>\n\n<plan_format>\n{}\n</plan_format>",
         plan_format_prompt("write it as your whole reply, starting with its `# <Title>` line")
-            .replace(
-                "(only after the user clicked \"Send and stop questions\")",
-                "(only once the user asks for the plan)",
-            )
     )
 }
 

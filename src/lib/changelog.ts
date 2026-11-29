@@ -18,6 +18,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.59",
+    date: "2026-11-29",
+    items: [
+      {
+        icon: "solar:question-square-bold-duotone",
+        title: "Plan mode questions with Unharnessed",
+        body: "In Plan mode, Unharnessed asks with the question card, each question with options to pick from, and continues with your answers. Only a real plan is saved as the plan file.",
+      },
+    ],
+  },
+  {
     version: "0.2.58",
     date: "2026-11-29",
     items: [
