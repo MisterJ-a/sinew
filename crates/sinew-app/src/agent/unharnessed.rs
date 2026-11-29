@@ -59,6 +59,8 @@ struct LiveSession {
     root: PathBuf,
     config: ConfigState,
     last_used: Instant,
+    /// The MCP servers the session opened with (tokens included).
+    mcp_fingerprint: String,
 }
 
 /// The agent's model and effort pickers, as last published.
@@ -371,11 +373,23 @@ async fn open_session(
     event_tx: &mpsc::UnboundedSender<AgentEvent>,
     scope: Option<&AgentEventScope>,
 ) -> Result<(LiveSession, bool), String> {
+    let launch = sinew_acp::launch_for(Some(root)).await.ok_or_else(|| {
+        "Unharnessed is not installed. Install it (https://unharnessed.dev), sign in to a provider with `unharnessed`, then pick an Unharnessed model again.".to_string()
+    })?;
+    let cwd = sinew_acp::agent_cwd(&launch, root);
+    let servers = with_fresh_sign_ins(servers).await;
+    let mcp_servers = acp_mcp_servers(&servers, &launch);
+    let mcp_fingerprint = Value::Array(mcp_servers.clone()).to_string();
+
     if let Some(key) = key {
         let existing = sessions().lock().await.remove(key);
         if let Some(live) = existing {
+            // A renewed sign-in or a changed server list restarts the agent
+            // on the same saved session: MCP servers are fixed when a
+            // session opens.
             let current = record.is_some_and(|record| record.session_id == live.session_id)
                 && live.root == root
+                && live.mcp_fingerprint == mcp_fingerprint
                 && !live.process.has_exited();
             if current {
                 // What the agent sent between turns (a background command
@@ -389,23 +403,24 @@ async fn open_session(
         }
     }
 
-    let launch = sinew_acp::launch_for(Some(root)).await.ok_or_else(|| {
-        "Unharnessed is not installed. Install it (https://unharnessed.dev), sign in to a provider with `unharnessed`, then pick an Unharnessed model again.".to_string()
-    })?;
-    let cwd = sinew_acp::agent_cwd(&launch, root);
-    let mcp_servers = acp_mcp_servers(servers, &launch);
-
+    let started = |mut live: LiveSession, servers: &[Value]| {
+        live.mcp_fingerprint = Value::Array(servers.to_vec()).to_string();
+        live
+    };
     if let Some(record) = record.filter(|record| record.path.is_some()) {
         match start_session(&launch, root, &cwd, model, Some(record), &mcp_servers).await {
-            Ok(live) => return Ok((live, true)),
+            Ok(live) => return Ok((started(live, &mcp_servers), true)),
             Err(err) => tracing::warn!("unable to resume the Unharnessed session: {err}"),
         }
     }
     match start_session(&launch, root, &cwd, model, None, &mcp_servers).await {
-        Ok(live) => Ok((live, false)),
+        Ok(live) => Ok((started(live, &mcp_servers), false)),
         Err(err) if !mcp_servers.is_empty() => {
             // A server the agent refuses must not block the conversation.
-            let live = start_session(&launch, root, &cwd, model, None, &[]).await?;
+            // The fingerprint stays that of the refused list, so the next
+            // turn does not restart the agent to be refused again.
+            let mut live = start_session(&launch, root, &cwd, model, None, &[]).await?;
+            live.mcp_fingerprint = mcp_fingerprint;
             send_event(
                 event_tx,
                 scope,
@@ -512,6 +527,7 @@ async fn start_session(
             .map(str::to_string)
             .unwrap_or_else(|| session_id.clone()),
         acp_id: session_id,
+        mcp_fingerprint: String::new(),
         root: root.to_path_buf(),
         config,
         last_used: Instant::now(),
@@ -561,8 +577,38 @@ async fn set_config(
         .await
 }
 
-/// Sinew's MCP servers in ACP's shape, for the agent to run itself. Servers
-/// that need Sinew's own sign-in (OAuth) and legacy SSE ones are left out.
+/// Servers signed in with OAuth in Sinew keep an access token in their
+/// `Authorization` header that may have expired: Sinew renews it when the
+/// server refuses it, the agent cannot. Each such server gets a current
+/// token (refreshed if it is about to expire) before the agent starts.
+async fn with_fresh_sign_ins(servers: &[McpServerConfig]) -> Vec<McpServerConfig> {
+    let mut out = Vec::with_capacity(servers.len());
+    for server in servers {
+        let mut server = server.clone();
+        if server.transport == crate::McpTransport::Http {
+            match crate::mcp_oauth::fresh_access_token(&server.id).await {
+                Ok(Some(token)) => {
+                    server
+                        .headers
+                        .retain(|header| !header.key.trim().eq_ignore_ascii_case("authorization"));
+                    server.headers.push(crate::mcp::McpEnvVar {
+                        key: "Authorization".into(),
+                        value: format!("Bearer {token}"),
+                    });
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::warn!(server = %server.name, error = %err, "MCP sign-in could not be renewed for Unharnessed");
+                }
+            }
+        }
+        out.push(server);
+    }
+    out
+}
+
+/// Sinew's MCP servers in ACP's shape, for the agent to run itself. Legacy
+/// SSE servers are left out.
 /// In WSL, a native Windows program keeps running on Windows, through WSL's
 /// interop.
 fn acp_mcp_servers(servers: &[McpServerConfig], launch: &Launch) -> Vec<Value> {
@@ -587,7 +633,7 @@ fn acp_mcp_servers(servers: &[McpServerConfig], launch: &Launch) -> Vec<Value> {
                     .collect();
                 json!({ "name": name, "command": command, "args": args, "env": env })
             }
-            crate::McpTransport::Http if server.oauth.is_none() => {
+            crate::McpTransport::Http => {
                 let Some(url) = server.url.as_deref().filter(|url| !url.trim().is_empty()) else {
                     continue;
                 };

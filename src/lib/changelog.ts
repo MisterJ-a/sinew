@@ -18,6 +18,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.58",
+    date: "2026-11-29",
+    items: [
+      {
+        icon: "solar:plug-circle-bold-duotone",
+        title: "Signed-in MCP servers work with Unharnessed",
+        body: "MCP servers you signed in to with OAuth (Pushrank, Clerk, Cloudflare…) now reach Unharnessed with a current token, renewed as it expires, instead of the expired one.",
+      },
+    ],
+  },
+  {
     version: "0.2.57",
     date: "2026-11-28",
     items: [

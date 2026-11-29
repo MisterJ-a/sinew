@@ -668,6 +668,16 @@ pub async fn current_access_token(store: &AppStore, server_id: &str) -> Result<O
     token_for(store, server_id, None).await
 }
 
+/// The access token for `server_id`, refreshed if it is about to expire, for
+/// a client other than Sinew (an agent that runs MCP servers itself). `None`
+/// when the server has no OAuth sign-in.
+pub async fn fresh_access_token(server_id: &str) -> Result<Option<String>> {
+    let Some(store) = TOKEN_STORE.get() else {
+        return Ok(None);
+    };
+    token_for(store, server_id, None).await
+}
+
 /// A new access token after the server rejected `rejected`. `None` when
 /// there is no OAuth sign-in to renew.
 pub async fn renew_rejected_token(server_id: &str, rejected: &str) -> Result<Option<String>> {
