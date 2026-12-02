@@ -366,6 +366,18 @@ export const api = {
   browserViewSwitchTab(workspacePath: string, tab: string) {
     return invoke<void>("browser_view_switch_tab", { input: { workspacePath, tab } });
   },
+  tunnelStatus() {
+    return invoke<{ installed: boolean; tunnels: { port: number; url: string }[] }>("tunnel_status");
+  },
+  tunnelInstall() {
+    return invoke<void>("tunnel_install");
+  },
+  tunnelStart(port: number) {
+    return invoke<{ port: number; url: string }>("tunnel_start", { input: { port } });
+  },
+  tunnelStop(port: number) {
+    return invoke<void>("tunnel_stop", { input: { port } });
+  },
   browserViewPick(workspacePath: string, x: number, y: number, capture: boolean) {
     return invoke<BrowserPick | null>("browser_view_pick", {
       input: { workspacePath, x, y, capture },

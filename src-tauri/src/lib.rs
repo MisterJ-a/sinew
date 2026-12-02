@@ -123,6 +123,7 @@ mod swarm;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod tunnel;
 mod turns;
 mod updater;
 mod usage;
@@ -569,6 +570,10 @@ pub fn run() {
             browser_view::browser_view_tabs,
             browser_view::browser_view_switch_tab,
             browser_view::browser_view_pick,
+            tunnel::tunnel_status,
+            tunnel::tunnel_install,
+            tunnel::tunnel_start,
+            tunnel::tunnel_stop,
             git::git_find_github_remotes_command,
             git::git_apply_github_rename_command,
             git::git_create_worktree_command,
@@ -590,6 +595,10 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(not(target_os = "macos"))]
             let _ = (&app, &event);
+
+            if let tauri::RunEvent::Exit = event {
+                tunnel::stop_all();
+            }
 
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {

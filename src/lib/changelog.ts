@@ -18,6 +18,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.60",
+    date: "2026-12-02",
+    items: [
+      {
+        icon: "solar:share-bold-duotone",
+        title: "Share your dev server",
+        body: "On a localhost page, the browser panel's Share button opens a public link through a free Cloudflare tunnel, no account needed. It closes when the dev server stops or you quit Sinew.",
+      },
+    ],
+  },
+  {
     version: "0.2.59",
     date: "2026-11-29",
     items: [

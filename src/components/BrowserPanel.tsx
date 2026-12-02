@@ -22,6 +22,32 @@ function modifiers(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean;
 
 const MOUSE_BUTTONS = ["left", "middle", "right"] as const;
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
+
+/// The port of a page this machine serves (a dev server), for sharing.
+function localPort(url: string | undefined): number | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!LOCAL_HOSTS.has(parsed.hostname) && !parsed.hostname.endsWith(".localhost")) return null;
+    const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+    return port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+/// What the share strip under the address bar shows, besides an open link.
+type ShareNotice =
+  | { kind: "confirm-install"; port: number }
+  | { kind: "busy"; label: string }
+  | { kind: "message"; text: string };
+
+function errorText(err: unknown) {
+  return err instanceof Error ? err.message : String(err);
+}
+
 /// The workspace's browser, live: the page the agent is driving, streamed
 /// from a windowless Chrome. The user can click, type, scroll, change the
 /// address, and point at an element to send it to the chat.
@@ -75,6 +101,90 @@ export function BrowserPanel({ workspacePath, active }: { workspacePath: string;
   useEffect(() => {
     if (!editingAddress) setAddress(activeTab?.url ?? "");
   }, [activeTab?.url, editingAddress]);
+
+  // Public links (Cloudflare quick tunnels) to local dev servers, by port.
+  const [shares, setShares] = useState<Record<number, string>>({});
+  const [shareNotice, setShareNotice] = useState<ShareNotice | null>(null);
+  const [copied, setCopied] = useState(false);
+  const port = localPort(activeTab?.url);
+  const sharedUrl = port !== null ? shares[port] : undefined;
+
+  useEffect(() => {
+    if (!active) return undefined;
+    let cancelled = false;
+    api
+      .tunnelStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setShares(Object.fromEntries(status.tunnels.map((tunnel) => [tunnel.port, tunnel.url])));
+      })
+      .catch(() => undefined);
+    const unlisten = listen<{ port: number; reason: string }>("tunnel-closed", (event) => {
+      if (cancelled) return;
+      setShares((current) => {
+        const next = { ...current };
+        delete next[event.payload.port];
+        return next;
+      });
+      setShareNotice({ kind: "message", text: event.payload.reason });
+    });
+    return () => {
+      cancelled = true;
+      void unlisten.then((stop) => stop());
+    };
+  }, [active]);
+
+  const copyLink = (url: string) => {
+    void navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => undefined);
+  };
+
+  const openShare = async (target: number) => {
+    setShareNotice({ kind: "busy", label: `Opening a public link to localhost:${target}…` });
+    try {
+      const tunnel = await api.tunnelStart(target);
+      setShares((current) => ({ ...current, [target]: tunnel.url }));
+      setShareNotice(null);
+      copyLink(tunnel.url);
+    } catch (err) {
+      setShareNotice({ kind: "message", text: errorText(err) });
+    }
+  };
+
+  const share = async () => {
+    if (port === null || sharedUrl) return;
+    const status = await api.tunnelStatus().catch(() => null);
+    if (status && !status.installed) {
+      setShareNotice({ kind: "confirm-install", port });
+      return;
+    }
+    await openShare(port);
+  };
+
+  const installAndShare = async (target: number) => {
+    setShareNotice({ kind: "busy", label: "Downloading cloudflared…" });
+    try {
+      await api.tunnelInstall();
+    } catch (err) {
+      setShareNotice({ kind: "message", text: errorText(err) });
+      return;
+    }
+    await openShare(target);
+  };
+
+  const stopShare = (target: number) => {
+    void api.tunnelStop(target).catch(() => undefined);
+    setShares((current) => {
+      const next = { ...current };
+      delete next[target];
+      return next;
+    });
+  };
 
   /// The pointer in page CSS pixels, or null outside the page image.
   const pagePoint = useCallback(
@@ -276,8 +386,86 @@ export function BrowserPanel({ workspacePath, active }: { workspacePath: string;
           <Icon icon="solar:cursor-square-linear" width={14} height={14} />
           <span>Pick</span>
         </button>
+        {port !== null && (
+          <button
+            type="button"
+            className="browser-panel__btn"
+            data-active={sharedUrl ? "true" : "false"}
+            title="Share this dev server with a public link, open while it runs"
+            disabled={shareNotice?.kind === "busy"}
+            onClick={() => void share()}
+          >
+            <Icon icon="solar:share-linear" width={14} height={14} />
+            <span>Share</span>
+          </button>
+        )}
       </div>
       {error && <div className="browser-panel__error">{error}</div>}
+      {port !== null && sharedUrl && (
+        <div className="browser-panel__share">
+          <Icon icon="solar:global-linear" width={14} height={14} />
+          <span className="browser-panel__share-link" title={`Public link to localhost:${port}`}>
+            {sharedUrl}
+          </span>
+          <button type="button" className="browser-panel__btn" onClick={() => copyLink(sharedUrl)}>
+            <Icon icon={copied ? "solar:check-read-linear" : "solar:copy-linear"} width={14} height={14} />
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+          <button
+            type="button"
+            className="browser-panel__btn"
+            title="Open in your browser"
+            onClick={() => void api.openExternalUrl(sharedUrl).catch(() => undefined)}
+          >
+            <Icon icon="solar:square-top-down-linear" width={14} height={14} />
+          </button>
+          <button
+            type="button"
+            className="browser-panel__btn"
+            title="Close the link"
+            onClick={() => stopShare(port)}
+          >
+            <Icon icon="solar:stop-circle-linear" width={14} height={14} />
+            <span>Stop</span>
+          </button>
+        </div>
+      )}
+      {shareNotice && !(shareNotice.kind === "busy" && sharedUrl) && (
+        <div className="browser-panel__share">
+          {shareNotice.kind === "confirm-install" ? (
+            <>
+              <span className="browser-panel__share-text">
+                Sharing uses Cloudflare's free tunnel, cloudflared (about 60 MB, from
+                github.com/cloudflare). No account needed. Download it?
+              </span>
+              <button
+                type="button"
+                className="browser-panel__btn"
+                onClick={() => void installAndShare(shareNotice.port)}
+              >
+                Download
+              </button>
+              <button type="button" className="browser-panel__btn" onClick={() => setShareNotice(null)}>
+                Cancel
+              </button>
+            </>
+          ) : shareNotice.kind === "busy" ? (
+            <span className="browser-panel__share-text">{shareNotice.label}</span>
+          ) : (
+            <>
+              <span className="browser-panel__share-text">{shareNotice.text}</span>
+              <button
+                type="button"
+                className="browser-panel__btn"
+                title="Dismiss"
+                onClick={() => setShareNotice(null)}
+              >
+                <Icon icon="solar:close-circle-linear" width={14} height={14} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div
         className="browser-panel__view"
         data-picking={picking ? "true" : "false"}
