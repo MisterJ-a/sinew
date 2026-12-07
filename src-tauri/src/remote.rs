@@ -20,6 +20,10 @@ const PAIRING_LOCK_MS: i64 = 60 * 1000;
 const REMOTE_PROTOCOL_VERSION: u32 = 1;
 const REMOTE_AEAD_AAD: &[u8] = b"sinew-remote-v1";
 const REMOTE_ATTACHMENT_MAX_BYTES: usize = 15 * 1024 * 1024;
+const RELAY_PING_INTERVAL: Duration = Duration::from_secs(25);
+const RELAY_SILENCE_LIMIT: Duration = Duration::from_secs(70);
+/// Close code the relay sends to a PC connection replaced by a newer one.
+const RELAY_CLOSE_REPLACED: u16 = 4000;
 
 #[derive(Clone)]
 pub(super) struct RemoteRuntime {
@@ -97,6 +101,10 @@ struct PairingWindow {
 struct RemoteRuntimeInner {
     settings: RemoteSettings,
     relay_connected: bool,
+    /// Another Sinew with the same PC id took over the relay connection; this
+    /// window stops reconnecting (so the two do not evict each other in a loop)
+    /// until Remote is switched on again here.
+    taken_over: bool,
     connected_devices: HashSet<String>,
     seen_request_ids: HashSet<String>,
     pairing: Option<PairingWindow>,
@@ -117,6 +125,7 @@ impl RemoteRuntime {
             inner: Arc::new(Mutex::new(RemoteRuntimeInner {
                 settings,
                 relay_connected: false,
+                taken_over: false,
                 connected_devices: HashSet::new(),
                 seen_request_ids: HashSet::new(),
                 pairing: None,
@@ -143,6 +152,7 @@ impl RemoteRuntime {
         let should_start = {
             let mut inner = self.inner.lock().await;
             inner.settings.enabled = enabled;
+            inner.taken_over = false;
             if let Some(relay_url) = relay_url
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
@@ -272,6 +282,7 @@ impl RemoteRuntime {
                 break;
             }
 
+            let mut replaced = false;
             match connect_async(&relay_url).await {
                 Ok((ws, _)) => {
                     let (mut write, mut read) = ws.split();
@@ -299,26 +310,44 @@ impl RemoteRuntime {
                         });
                     }
 
+                    // Pings keep idle relay connections open (some hosts drop silent
+                    // WebSockets) and make a dead link visible: the reader below
+                    // reconnects when nothing, not even a pong, arrives in time.
                     let writer = tauri::async_runtime::spawn(async move {
-                        while let Some(frame) = rx.recv().await {
-                            let Ok(text) = serde_json::to_string(&frame) else {
-                                continue;
+                        let mut ping = tokio::time::interval(RELAY_PING_INTERVAL);
+                        ping.tick().await;
+                        loop {
+                            let message = tokio::select! {
+                                frame = rx.recv() => {
+                                    let Some(frame) = frame else { break };
+                                    let Ok(text) = serde_json::to_string(&frame) else {
+                                        continue;
+                                    };
+                                    Message::Text(text.into())
+                                }
+                                _ = ping.tick() => Message::Ping(Vec::new().into()),
                             };
-                            if write.send(Message::Text(text.into())).await.is_err() {
+                            if write.send(message).await.is_err() {
                                 break;
                             }
                         }
                     });
 
+                    let mut last_seen = std::time::Instant::now();
                     loop {
                         let still_current = self.connection_is_current(generation).await;
                         if !still_current {
+                            break;
+                        }
+                        if last_seen.elapsed() > RELAY_SILENCE_LIMIT {
+                            tracing::warn!("remote relay silent too long, reconnecting");
                             break;
                         }
                         let next_message = tokio::select! {
                             message = read.next() => message,
                             _ = tokio::time::sleep(Duration::from_millis(250)) => continue,
                         };
+                        last_seen = std::time::Instant::now();
                         if !self.connection_is_current(generation).await {
                             break;
                         }
@@ -340,6 +369,15 @@ impl RemoteRuntime {
                                 }
                             }
                             Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
+                            Some(Ok(Message::Close(Some(frame))))
+                                if u16::from(frame.code) == RELAY_CLOSE_REPLACED =>
+                            {
+                                tracing::warn!(
+                                    "remote relay connection taken over by another Sinew with the same PC id"
+                                );
+                                replaced = true;
+                                break;
+                            }
                             Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                             _ => {}
                         }
@@ -358,7 +396,8 @@ impl RemoteRuntime {
                 } else {
                     inner.relay_connected = false;
                     inner.connected_devices.clear();
-                    (true, inner.settings.enabled)
+                    inner.taken_over = replaced;
+                    (true, inner.settings.enabled && !replaced)
                 }
             };
             if !still_current {
@@ -726,7 +765,7 @@ impl RemoteRuntime {
                     "workspaces": workspaces,
                     "bootstrap": bootstrap,
                     "activeTurns": active_turns,
-                    "features": ["cancel_turn", "open_workspace", "question_push", "plan_control", "approvals"],
+                    "features": ["cancel_turn", "open_workspace", "question_push", "plan_control", "approvals", "edit_message"],
                 }));
             }
             _ => {}
@@ -774,7 +813,7 @@ impl RemoteRuntime {
                     "workspaces": workspaces,
                     "bootstrap": bootstrap,
                     "activeTurns": active_turns,
-                    "features": ["cancel_turn", "open_workspace", "question_push", "plan_control", "approvals"],
+                    "features": ["cancel_turn", "open_workspace", "question_push", "plan_control", "approvals", "edit_message"],
                 }))
             }
             RemotePhoneCommand::ListConversations => {
@@ -885,6 +924,7 @@ impl RemoteRuntime {
                 service_tier,
                 plan_control,
                 message_visibility,
+                rewrite_from_history_index,
             } => {
                 let attachments = materialize_remote_attachments(&attachments).await?;
                 turns::send_message(
@@ -901,7 +941,7 @@ impl RemoteRuntime {
                         service_tier,
                         plan_control,
                         message_visibility,
-                        rewrite_from_history_index: None,
+                        rewrite_from_history_index,
                         revert_workspace_changes: false,
                         // The remote/mobile PWA doesn't expose the skill
                         // picker yet; implement-plan requests from it carry
@@ -1305,6 +1345,7 @@ pub(super) struct RemoteStatus {
     pc_id: String,
     relay_connected: bool,
     reachable: bool,
+    taken_over: bool,
     pairing: Option<RemotePairingStatus>,
     devices: Vec<RemoteDeviceView>,
 }
@@ -1531,6 +1572,7 @@ fn status_from_inner(inner: &RemoteRuntimeInner) -> RemoteStatus {
         pc_id: inner.settings.pc_id.clone(),
         relay_connected: inner.relay_connected,
         reachable: inner.settings.enabled && inner.relay_connected,
+        taken_over: inner.taken_over,
         pairing,
         devices: inner
             .settings
@@ -1689,6 +1731,11 @@ enum RemotePhoneCommand {
         service_tier: Option<ServiceTierInput>,
         plan_control: Option<PlanControlInput>,
         message_visibility: Option<MessageVisibilityInput>,
+        /// Edit an earlier user message: the history is cut at this index and
+        /// the new text replaces it (same as "Edit from this message" on the
+        /// PC). Workspace files are left as they are.
+        #[serde(default)]
+        rewrite_from_history_index: Option<usize>,
     },
     CompactConversation {
         conversation_id: String,

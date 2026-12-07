@@ -143,7 +143,13 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
           <StatusChip
             icon="solar:cloud-linear"
             label="Relay"
-            value={status?.relayConnected ? "Connected" : "Offline"}
+            value={
+              status?.relayConnected
+                ? "Connected"
+                : status?.takenOver
+                  ? "Used by another Sinew"
+                  : "Offline"
+            }
             tone={status?.relayConnected ? "ok" : "off"}
           />
           <StatusChip
@@ -164,6 +170,12 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
           />
         </div>
 
+        {status?.takenOver ? (
+          <p className="remote-panel__error" role="status">
+            Another Sinew window on this PC took over Remote, so this one stopped connecting to the relay. Close the other window, or switch Remote off and on here to take it back.
+          </p>
+        ) : null}
+
         <section className="remote-panel__guide">
           <h2>Set up Remote</h2>
           <p>
@@ -176,35 +188,25 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
             <li>On the phone, press <strong>Push</strong> and allow notifications if you want alerts for questions and completed turns.</li>
           </ol>
           <details>
-            <summary>Self-hosted relay (Railway)</summary>
+            <summary>Self-hosted relay (Cloudflare Workers, free)</summary>
             <p>
-              Deploy this repository with <code>remote</code> as the Railway Root Directory, keep one replica, and do not set <code>PORT</code>. Generate VAPID keys with <code>npx web-push generate-vapid-keys</code>, then set <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, and <code>VAPID_SUBJECT</code> (for example <code>mailto:you@example.com</code>).
+              From the repository's <code>remote</code> folder, run <code>npx wrangler@4 login</code> once, then <code>npx wrangler@4 deploy</code>. Wrangler prints an address such as <code>https://sinew-remote.your-subdomain.workers.dev</code>; save it here as <code>wss://sinew-remote.your-subdomain.workers.dev/ws</code>.
             </p>
             <p>
-              Generate a Railway domain and save its WebSocket address here as <code>wss://your-domain.up.railway.app/ws</code>. Re-pair phones after changing relay origin. The full copyable guide is <code>remote/README.md</code> in the repository.
+              Push notifications are not available on the Workers relay yet. Re-pair phones after changing relay address. The full guide, including the Railway alternative, is <code>remote/README.md</code> in the repository.
             </p>
           </details>
           <details>
-            <summary>Guide français — configuration autonome avec Railway</summary>
+            <summary>Guide français — relay gratuit sur Cloudflare Workers</summary>
             <ol>
-              <li>Crée un projet Railway depuis ton dépôt GitHub et sélectionne la branche à déployer.</li>
-              <li>Dans <strong>Settings → Source</strong>, règle <code>Root Directory</code> sur <code>remote</code>. Laisse les commandes Build/Start vides, ne crée pas de base de données et conserve <strong>1 replica</strong>.</li>
-              <li>Dans <strong>Settings → Networking</strong>, clique <strong>Generate Domain</strong>. Dans le champ Relay URL ci-dessous, sauvegarde <code>wss://ton-domaine.up.railway.app/ws</code>.</li>
-              <li>Active Remote, ouvre l’appairage, puis ouvre le domaine HTTPS Railway sur le téléphone. Scanne le QR code ou saisis le code à six chiffres.</li>
+              <li>Dans le dossier <code>remote</code> du dépôt, lance une fois <code>npx wrangler@4 login</code> et autorise Wrangler dans la page Cloudflare.</li>
+              <li>Lance <code>npx wrangler@4 deploy</code>. Wrangler affiche l’adresse, par exemple <code>https://sinew-remote.ton-sous-domaine.workers.dev</code>.</li>
+              <li>Dans le champ Relay URL ci-dessous, sauvegarde <code>wss://sinew-remote.ton-sous-domaine.workers.dev/ws</code>.</li>
+              <li>Active Remote, ouvre l’appairage, puis ouvre l’adresse HTTPS sur le téléphone. Scanne le QR code ou saisis le code à six chiffres.</li>
               <li>Installe la page sur l’écran d’accueil. Sur iPhone : Safari → Partager → Sur l’écran d’accueil.</li>
-              <li>Pour les notifications, génère des clés avec <code>npx web-push generate-vapid-keys</code>. Dans Railway → Variables, ajoute <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code> et <code>VAPID_SUBJECT</code> avec une valeur de forme <code>mailto:toi@example.com</code>. Ne configure jamais <code>PORT</code> : Railway le fournit.</li>
             </ol>
             <p>
-              Sécurité : ne publie jamais les clés VAPID privées, clés API, codes d’appairage, tokens d’appareil ou fichiers <code>.env</code>. Révoque immédiatement un téléphone perdu. Le relay ne lit pas les messages, mais un téléphone appairé peut piloter l’agent qui tourne sur ce PC.
-            </p>
-            <p>
-              Pour demander de l’aide à un LLM, copie : <em>« Lis le guide <code>remote/README.md</code> de mon fork Sinew et guide-moi clic par clic pour déployer le relay sur Railway et appairer mon téléphone. Ne me demande jamais de partager ou publier mes clés VAPID privées, clés API, tokens, codes d’appairage, fichiers .env ou identifiants. »</em>
-            </p>
-          </details>
-          <details>
-            <summary>Give this to an LLM for help</summary>
-            <p>
-              Ask: <em>“Read the Remote setup guide in this repository at remote/README.md. Guide me step by step to deploy the Sinew relay on Railway. Do not ask me to share VAPID private keys, API keys, pairing codes, or device tokens.”</em>
+              Les notifications push ne sont pas encore disponibles avec ce relay. Change d’adresse de relay = réappaire le téléphone. Un seul Sinew à la fois peut utiliser Remote sur ce PC.
             </p>
           </details>
           <p className="remote-panel__guide-note">

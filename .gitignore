@@ -22,3 +22,5 @@
 src-tauri/pdfium.dll
 src-tauri/libpdfium.dylib
 src-tauri/libpdfium.so
+/remote/.wrangler
+/remote/node_modules

@@ -18,6 +18,27 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.61",
+    date: "2026-12-07",
+    items: [
+      {
+        icon: "solar:smartphone-bold-duotone",
+        title: "Free Remote relay on Cloudflare",
+        body: "The phone relay now runs on Cloudflare Workers' free plan, with no trial that expires. Deploy it once with npx wrangler@4 deploy from the remote folder, then save its wss://…/ws address in Remote.",
+      },
+      {
+        icon: "solar:pen-bold-duotone",
+        title: "Edit a sent message from the phone",
+        body: "Tap Edit under one of your messages to change it and resend; the conversation restarts from there, like on the PC. Stop is easier to spot, and the phone's Back gesture returns to the conversation list.",
+      },
+      {
+        icon: "solar:plug-circle-bold-duotone",
+        title: "Steadier Remote connection",
+        body: "Sinew pings the relay and reconnects when the link goes silent. If a second Sinew window takes over Remote, the first one stops instead of fighting for the connection, and the Remote panel says so.",
+      },
+    ],
+  },
+  {
     version: "0.2.60",
     date: "2026-12-02",
     items: [

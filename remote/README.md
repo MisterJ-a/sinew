@@ -13,7 +13,7 @@
 Copy this prompt when you want help without exposing secrets:
 
 > Read `remote/README.md` in my Sinew fork and guide me one click at a time to
-> deploy the `remote/` relay on Railway, configure Sinew Remote, and pair my
+> deploy the `remote/` relay on Cloudflare Workers, configure Sinew Remote, and pair my
 > phone. Ask for screenshots when UI labels differ. Never ask me to paste, send,
 > commit, or publish VAPID private keys, pairing codes, device tokens, API keys,
 > `.env` files, or personal credentials.
@@ -59,7 +59,53 @@ For a development test:
 > `localhost` is a secure context for browser crypto. A plain `http://` LAN IP
 > is not suitable for the installed-PWA/push flow.
 
-## Deploy on Railway
+## Deploy on Cloudflare Workers (recommended, free)
+
+`worker.mjs` is the same relay rewritten for Cloudflare Workers. It runs on the
+Workers **Free** plan: all routing state lives in one SQLite-backed Durable
+Object that hibernates between frames, and the mobile app in `public/` is
+served as static assets. No trial period, no card, and the URL never changes.
+
+1. Create a free Cloudflare account if you do not have one.
+2. From this folder, sign in once (a browser page asks you to allow Wrangler):
+
+   ```powershell
+   cd remote
+   npx wrangler@4 login
+   ```
+
+3. Deploy:
+
+   ```powershell
+   npx wrangler@4 deploy
+   ```
+
+   Wrangler prints the address, for example
+   `https://sinew-remote.<your-subdomain>.workers.dev`.
+4. Check `https://sinew-remote.<your-subdomain>.workers.dev/healthz` answers
+   `{ "ok": true }`.
+5. In **Sinew → Remote**, set the Relay URL to the same host in WebSocket form:
+
+   ```text
+   wss://sinew-remote.<your-subdomain>.workers.dev/ws
+   ```
+
+6. Pair the phone from the `https://…workers.dev` address (see below). A phone
+   paired on another relay (Railway) must be paired again: pairing is tied to
+   the relay's address.
+
+Limits: Web Push notifications are not implemented on the Workers relay yet;
+`/vapid-public-key` answers `null` and the phone app says push is not
+configured. Everything else (pairing, chat, streaming, questions, Stop,
+project switching, attachments) works.
+
+Local test of the Workers relay: `npx wrangler@4 dev --port 8799`, then use
+`ws://127.0.0.1:8799/ws` as the Relay URL.
+
+## Deploy on Railway (alternative)
+
+Railway's free trial ends after a few days; after that the relay needs a paid
+plan. Prefer Cloudflare Workers above.
 
 ### Before you start
 
@@ -228,6 +274,13 @@ Check all of these:
 - Railway service is online.
 - The phone opened the matching `https://...` relay domain.
 - The PC is awake, has internet, and Sinew is running.
+
+### The phone shows an error, then a turn never finishes
+
+Two Sinew windows on the same PC (for example the installed app and a dev
+build) share the same PC id and evict each other from the relay. Keep only one
+running. Current builds stop reconnecting when another window takes over and
+show **Relay: Used by another Sinew**; switch Remote off and on to take it back.
 
 ### A question does not appear on the phone
 

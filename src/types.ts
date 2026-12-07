@@ -761,6 +761,7 @@ export type RemoteStatus = {
   pcId: string;
   relayConnected: boolean;
   reachable: boolean;
+  takenOver?: boolean;
   pairing?: RemotePairingStatus | null;
   devices: RemoteDevice[];
 };

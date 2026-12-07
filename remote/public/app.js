@@ -333,12 +333,22 @@ function parseQuestionArgs(raw) {
 
 /* ── Blocks: history + live events, no duplication ─────────────────────── */
 
+// Same rule as the PC's is_rewritable_user_message: a user message with
+// visible text the user typed (not an attachment context or system reminder).
+function isEditableUserMessage(message) {
+  return message.role === "user" && (message.parts || []).some((part) =>
+    part.type === "text"
+    && String(part.text || "").trim()
+    && !part.meta?.attachment_context
+    && !part.meta?.system_reminder);
+}
+
 function blocksFromHistory(history = []) {
   const blocks = [];
-  for (const message of history) {
+  for (const [historyIndex, message] of history.entries()) {
     if (message.role === "user") {
       const text = plainTextFromParts(message.parts);
-      if (text) blocks.push({ kind: "user", text });
+      if (text) blocks.push({ kind: "user", text, historyIndex, editable: isEditableUserMessage(message) });
       continue;
     }
     if (message.role === "assistant") {
@@ -750,6 +760,19 @@ function App() {
   const [conversations, setConversations] = useState([]);
   const [conv, setConv] = useState(null);
   const [view, setView] = useState("list");
+
+  // Opening a chat adds a history entry, so the phone's Back gesture/button
+  // returns to the conversation list instead of closing the app.
+  useEffect(() => {
+    const onPop = () => setView("list");
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    const inChatEntry = window.history.state?.sinewChat === true;
+    if (view === "chat" && !inChatEntry) window.history.pushState({ sinewChat: true }, "");
+    if (view !== "chat" && inChatEntry) window.history.back();
+  }, [view]);
   const [liveEvents, setLiveEvents] = useState(new Map());
   const [activeTurns, setActiveTurns] = useState([]);
   const [synced, setSynced] = useState(false);
@@ -757,6 +780,8 @@ function App() {
   const [recentWorkspaces, setRecentWorkspaces] = useState([]);
 
   const [prompt, setPrompt] = useState("");
+  // History index of the earlier message being edited, or null.
+  const [editIndex, setEditIndex] = useState(null);
   const [mode, setMode] = useState("act");
   const [attachments, setAttachments] = useState([]);
   const [sendPending, setSendPending] = useState(false);
@@ -966,6 +991,7 @@ function App() {
     return [...blocksFromHistory(conv.history || []), ...blocksFromLiveEvents(events)];
   }, [conv, events]);
   const pendingApprovals = useMemo(() => pendingApprovalsFromEvents(events), [events]);
+  useEffect(() => { setEditIndex(null); }, [conv?.id]);
   const hasPendingQuestion =
     pendingApprovals.length > 0 ||
     blocks.some((block) => block.kind === "tool" && block.name === "question" && block.status === "running");
@@ -1144,6 +1170,7 @@ function App() {
         encoded.push({ name: file.name, mediaType: file.type || "application/octet-stream", data: await fileToBase64(file) });
       }
       const model = conv.modeModelSettings?.[mode] || conv.model;
+      const rewriteIndex = editIndex;
       await cmd({
         type: "send_message",
         conversation_id: conv.id,
@@ -1152,14 +1179,18 @@ function App() {
         mode,
         model,
         thinking: thinkingFromModel(model),
+        ...(rewriteIndex !== null ? { rewrite_from_history_index: rewriteIndex } : {}),
       });
       setPrompt("");
       setAttachments([]);
+      setEditIndex(null);
       if (inputRef.current) inputRef.current.style.height = "auto";
       stickRef.current = true;
-      setConv((current) => (current && current.id === conv.id
-        ? { ...current, history: [...(current.history || []), { role: "user", parts: [{ type: "text", text }] }] }
-        : current));
+      setConv((current) => {
+        if (!current || current.id !== conv.id) return current;
+        const kept = rewriteIndex !== null ? (current.history || []).slice(0, rewriteIndex) : current.history || [];
+        return { ...current, history: [...kept, { role: "user", parts: [{ type: "text", text }] }] };
+      });
     } catch (err) {
       setError(String(err.message || err));
     } finally {
@@ -1207,8 +1238,27 @@ function App() {
     }
   }
 
+  function startEdit(block) {
+    if (!block.editable || isStreaming || sendPending || !features.includes("edit_message")) return;
+    setEditIndex(block.historyIndex);
+    setPrompt(block.text);
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+    });
+  }
+
+  function cancelEdit() {
+    setEditIndex(null);
+    setPrompt("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
+  }
+
   async function cancelTurn() {
-    if (!conv || !canReachPc || !isStreaming || !features.includes("cancel_turn")) return;
+    if (!conv || !canReachPc || !(isStreaming || sendPending) || !features.includes("cancel_turn")) return;
     try {
       await cmd({ type: "cancel_turn", conversation_id: conv.id });
     } catch (err) {
@@ -1510,14 +1560,28 @@ function App() {
                 : canReachPc ? "Encrypted" : "PC unreachable",
           ),
         ),
-        features.includes("cancel_turn") && isStreaming && h("button", { className: "icon-btn", onClick: () => void cancelTurn(), title: "Stop turn" }, "Stop"),
+        features.includes("cancel_turn") && (isStreaming || sendPending) && h("button", {
+          className: "icon-btn icon-btn--stop",
+          disabled: !canReachPc,
+          onClick: () => void cancelTurn(),
+          title: "Stop turn",
+        }, "Stop"),
         h("button", { className: "icon-btn", disabled: !canReachPc || isStreaming, onClick: compact }, "Compact"),
       ),
       h("div", { className: "chat-body", ref: bodyRef, onScroll: onBodyScroll },
         blocks.length === 0 && !isStreaming && h("div", { className: "chat-empty" }, "Send a message to get started."),
         blocks.map((block, index) => {
           if (block.kind === "user") {
-            return h("div", { key: index, className: "msg" }, h("div", { className: "user-text" }, block.text));
+            const canEdit = block.editable && features.includes("edit_message") && !isStreaming && !sendPending && canReachPc;
+            return h("div", { key: index, className: "msg msg--user", "data-editing": editIndex === block.historyIndex ? "true" : "false" },
+              h("div", { className: "user-text" }, block.text),
+              canEdit && h("button", {
+                type: "button",
+                className: "msg__edit",
+                onClick: () => startEdit(block),
+                "aria-label": "Edit this message and resend",
+              }, "Edit"),
+            );
           }
           if (block.kind === "assistant") {
             return h("div", { key: index, className: "msg" },
@@ -1569,6 +1633,10 @@ function App() {
         ),
       ),
       h("form", { className: "composer", onSubmit: sendPrompt },
+        editIndex !== null && h("div", { className: "composer__editing" },
+          h("span", null, "Editing an earlier message. Everything after it will be replaced."),
+          h("button", { type: "button", className: "icon-btn", onClick: cancelEdit }, "Cancel"),
+        ),
         attachments.length > 0 && h("div", { className: "composer__chips" },
           attachments.map((file, index) => h("button", {
             key: `${file.name}-${index}`,
@@ -1679,6 +1747,28 @@ function App() {
     chatView,
   );
 }
+
+// An installed PWA can stay alive for days without reloading. Remember the
+// version of the app files loaded now and, each time the app comes back to the
+// foreground, reload if the relay serves newer ones (a new deploy).
+async function deployedVersion() {
+  const tags = await Promise.all(["/app.js", "/styles.css"].map(async (path) => {
+    const response = await fetch(path, { method: "HEAD", cache: "no-store" });
+    return response.headers.get("etag") || "";
+  }));
+  return tags.join("|");
+}
+let loadedVersion = null;
+deployedVersion().then((version) => { loadedVersion = version; }).catch(() => undefined);
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !loadedVersion) return;
+  try {
+    const version = await deployedVersion();
+    if (version && version !== loadedVersion) location.reload();
+  } catch {
+    // offline: keep the current page
+  }
+});
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => undefined);

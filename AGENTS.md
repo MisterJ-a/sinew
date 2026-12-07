@@ -20,8 +20,11 @@ Code map:
 ├── remote
 │   ├── README.md
 │   ├── server.mjs
+│   ├── worker.mjs
+│   ├── wrangler.jsonc
 │   ├── package.json
 │   └── public
+│       ├── _headers
 │       ├── app.js
 │       ├── index.html
 │       ├── manifest.webmanifest
