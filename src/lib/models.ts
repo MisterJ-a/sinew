@@ -90,6 +90,27 @@ export const THINKING_LEVELS: { value: ThinkingLevel; label: string }[] = [
 
 export const MODELS: ModelEntry[] = [
   {
+    value: "anthropic:claude-fable-5-2",
+    provider: "anthropic",
+    label: "Fable 5.2",
+    thinking: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "high",
+  },
+  {
+    value: "anthropic:claude-opus-5-6",
+    provider: "anthropic",
+    label: "Opus 5.6",
+    thinking: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "medium",
+  },
+  {
+    value: "anthropic:claude-sonnet-5-6",
+    provider: "anthropic",
+    label: "Sonnet 5.6",
+    thinking: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "high",
+  },
+  {
     value: "anthropic:claude-fable-5-1",
     provider: "anthropic",
     label: "Fable 5.1",
@@ -573,6 +594,9 @@ const MODEL_RANKING: Partial<
 > = {
   anthropic: {
     order: [
+      "claude-fable-5-2",
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
       "claude-fable-5-1",
       "claude-opus-5-5",
       "claude-sonnet-5-5",
@@ -587,9 +611,16 @@ const MODEL_RANKING: Partial<
       "claude-haiku-4-5",
     ],
     lines: [
-      ["claude-fable-5-1", "claude-fable-5"],
-      ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6"],
-      ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+      ["claude-fable-5-2", "claude-fable-5-1", "claude-fable-5"],
+      [
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+      ],
+      ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
       ["claude-haiku-5-5", "claude-haiku-4-5"],
     ],
   },

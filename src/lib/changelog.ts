@@ -18,6 +18,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.62",
+    date: "2026-12-22",
+    items: [
+      {
+        icon: "solar:stars-bold-duotone",
+        title: "Claude Opus 5.6, Sonnet 5.6 and Fable 5.2",
+        body: "The new Claude models come first in the model picker, and the 5.5 versions move to the earlier ones. If they are missing, run claude update and restart Sinew.",
+      },
+      {
+        icon: "solar:laptop-bold-duotone",
+        title: "Back on macOS",
+        body: "0.2.60 and 0.2.61 were never built for Mac. This version brings their changes too, and Mac builds now have a backup.",
+      },
+    ],
+  },
+  {
     version: "0.2.61",
     date: "2026-12-07",
     items: [

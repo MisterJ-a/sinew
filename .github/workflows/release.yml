@@ -79,11 +79,6 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          # macOS universal binary — one .dmg / .app.tar.gz that runs on Intel + Apple Silicon.
-          - name: macos-universal
-            os: macos-latest
-            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
-            tauri_args: "--target universal-apple-darwin --config src-tauri/tauri.sidecars.conf.json"
           # Windows x64 installer bundles — MSI + NSIS.
           - name: windows-x64
             os: windows-latest
@@ -95,7 +90,7 @@ jobs:
             rust_targets: "x86_64-unknown-linux-gnu"
             tauri_args: "--target x86_64-unknown-linux-gnu --config src-tauri/tauri.sidecars.conf.json"
     runs-on: ${{ matrix.platform.os }}
-    steps:
+    steps: &build_steps
       - uses: actions/checkout@v4
 
       - name: Setup Node
@@ -266,9 +261,41 @@ jobs:
             echo "No .deb produced - skipping .deb alias."
           fi
 
+  # macOS universal binary — one .dmg / .app.tar.gz that runs on Intel + Apple
+  # Silicon. Same steps as above.
+  build-macos:
+    name: Build (${{ matrix.platform.name }})
+    needs: create-release
+    strategy:
+      matrix:
+        platform:
+          - name: macos-universal
+            os: macos-latest
+            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            tauri_args: "--target universal-apple-darwin --config src-tauri/tauri.sidecars.conf.json"
+    runs-on: ${{ matrix.platform.os }}
+    steps: *build_steps
+
+  # GitHub's Apple Silicon runners are sometimes all busy: the job is then
+  # dropped after 15 minutes without starting (v0.2.60, v0.2.61). The Intel
+  # runners are a separate pool and build the same universal binary.
+  build-macos-fallback:
+    name: Build (${{ matrix.platform.name }})
+    needs: [create-release, build-macos]
+    if: ${{ always() && needs.create-release.result == 'success' && needs.build-macos.result != 'success' }}
+    strategy:
+      matrix:
+        platform:
+          - name: macos-universal-fallback
+            os: macos-15-intel
+            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            tauri_args: "--target universal-apple-darwin --config src-tauri/tauri.sidecars.conf.json"
+    runs-on: ${{ matrix.platform.os }}
+    steps: *build_steps
+
   finalize-release:
     name: Finalize release
-    needs: [create-release, build-tauri]
+    needs: [create-release, build-tauri, build-macos, build-macos-fallback]
     runs-on: ubuntu-latest
     # Publish even if a platform build failed (e.g. the macOS runner flaking),
     # as long as the draft was created. A single platform's failure must not

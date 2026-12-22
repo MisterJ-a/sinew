@@ -18,6 +18,25 @@ const MODELS: &[AnthropicModelInfo] = &[
         preferred_window: 900_000,
         max_output_tokens: 128_000,
     },
+    // As Unharnessed lists the 5.6 models and Fable 5.2 (2026-12): 1M context, 128k output.
+    AnthropicModelInfo {
+        id: "claude-opus-5-6",
+        context_window: 1_000_000,
+        preferred_window: 900_000,
+        max_output_tokens: 128_000,
+    },
+    AnthropicModelInfo {
+        id: "claude-sonnet-5-6",
+        context_window: 1_000_000,
+        preferred_window: 900_000,
+        max_output_tokens: 128_000,
+    },
+    AnthropicModelInfo {
+        id: "claude-fable-5-2",
+        context_window: 1_000_000,
+        preferred_window: 900_000,
+        max_output_tokens: 128_000,
+    },
     // Claude 5.5 line-up + Fable 5.1 (models overview, 2026-10): 1M context,
     // 128k output, adaptive thinking.
     AnthropicModelInfo {
