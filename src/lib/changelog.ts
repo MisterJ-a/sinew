@@ -18,6 +18,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.63",
+    date: "2026-12-29",
+    items: [
+      {
+        icon: "solar:global-bold-duotone",
+        title: "Localhost links in Helium",
+        body: "Settings → Tools → Localhost links opens the links to your dev server in Helium. Every other link keeps your default browser.",
+      },
+    ],
+  },
+  {
     version: "0.2.62",
     date: "2026-12-22",
     items: [

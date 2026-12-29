@@ -406,3 +406,28 @@ fn a_claude_plan_counts_even_after_questions_in_the_same_turn() {
     assert!(attach_latest_plan_artifact(&root, "conv", &mut asked, 0, true, true).unwrap().is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn only_links_to_this_machine_are_local() {
+    for url in [
+        "http://localhost:3000/a?b=c",
+        "https://LOCALHOST",
+        "http://app.localhost:5173",
+        "http://127.0.0.1:8080",
+        "http://0.0.0.0:4321/",
+        "http://[::1]:3000",
+    ] {
+        assert!(is_local_url(url), "{url}");
+    }
+    for url in [
+        "https://example.com",
+        "http://localhost.example.com",
+        "http://localhost@example.com",
+        "https://example.com/?next=http://localhost:3000",
+        "file:///C:/localhost",
+        "--profile-directory=x",
+        "http://192.168.1.10:3000",
+    ] {
+        assert!(!is_local_url(url), "{url}");
+    }
+}

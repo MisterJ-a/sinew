@@ -356,6 +356,7 @@ Code map:
     │   ├── fileIcon.ts
     │   ├── ipc.ts
     │   ├── language.ts
+    │   ├── localLinks.ts
     │   ├── models.ts
     │   ├── recents.ts
     │   ├── tools.ts

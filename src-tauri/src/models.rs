@@ -700,6 +700,9 @@ pub(super) struct TerminalControlInput {
 #[serde(rename_all = "camelCase")]
 pub(super) struct OpenExternalUrlInput {
     pub(super) url: String,
+    /// Open links to this machine (a dev server) in Helium.
+    #[serde(default)]
+    pub(super) local_in_helium: bool,
 }
 
 #[derive(Debug, Serialize, Clone)]

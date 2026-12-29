@@ -506,6 +506,55 @@ pub(super) fn home_dir() -> Option<PathBuf> {
     }
 }
 
+/// Opens a link to this machine in Helium. `false` (use the default browser)
+/// for any other link, or when Helium is missing or does not start.
+pub(super) fn open_local_url_in_helium(raw_url: &str) -> bool {
+    let url = raw_url.trim();
+    if !is_local_url(url) {
+        return false;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let relative = Path::new("imput/Helium/Application/chrome.exe");
+        return ["LOCALAPPDATA", "ProgramFiles"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|root| PathBuf::from(root).join(relative))
+            .find(|path| path.is_file())
+            // Not waited for: a first launch runs until Helium is closed.
+            .is_some_and(|path| Command::new(path).arg(url).spawn().is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        return Command::new("open")
+            .args(["-a", "Helium", url])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+    }
+
+    #[allow(unreachable_code)]
+    false
+}
+
+/// A web address served by this machine, such as a dev server.
+pub(super) fn is_local_url(url: &str) -> bool {
+    if !is_safe_external_url(url) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    match parsed.host() {
+        Some(url::Host::Domain(host)) => host == "localhost" || host.ends_with(".localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
 pub(super) fn open_external_url(raw_url: &str) -> Result<()> {
     let url = raw_url.trim();
     if url.len() > MAX_EXTERNAL_URL_LEN {

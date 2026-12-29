@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localLinksInHelium } from "./localLinks";
 import type {
   AttachmentInput,
   ActiveTurnReplay,
@@ -385,7 +386,7 @@ export const api = {
   },
   openExternalUrl(url: string) {
     return invoke<void>("open_external_url_command", {
-      input: { url },
+      input: { url, localInHelium: localLinksInHelium() },
     });
   },
   openPathWithDefaultApp(path: string) {

@@ -5,6 +5,7 @@ import { Icon } from "@iconify/react";
 import { Wrench } from "lucide-react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { setLocalLinksInHelium, useLocalLinksInHelium } from "../lib/localLinks";
 import { api } from "../lib/ipc";
 import { canonicalToolName } from "../lib/tools";
 import { Markdown } from "./chat/Markdown";
@@ -2322,6 +2323,31 @@ function ProvidersSection({
   );
 }
 
+/// Which browser opens the links to a local dev server.
+function LocalLinksSection() {
+  const helium = useLocalLinksInHelium();
+  return (
+    <section className="settings-pane__tool-group">
+      <div className="settings-pane__tool-group-head">
+        <h2>Localhost links</h2>
+      </div>
+      <div className="settings-pane__tool-provider-switch" role="group" aria-label="Open localhost links in">
+        <button type="button" data-active={helium ? "false" : "true"} onClick={() => setLocalLinksInHelium(false)}>
+          Default browser
+        </button>
+        <button type="button" data-active={helium ? "true" : "false"} onClick={() => setLocalLinksInHelium(true)}>
+          Helium
+        </button>
+      </div>
+      <p className="settings-pane__field-hint">
+        {helium
+          ? "Links to localhost open in Helium, or in your default browser when Helium is not installed. Other links keep your default browser."
+          : "Every link you click in Sinew opens in your default browser."}
+      </p>
+    </section>
+  );
+}
+
 /// Switches for the older model versions the picker hides by default.
 const UNHARNESSED_INSTALL = "curl -fsSL https://unharnessed.dev/install.sh | sh";
 
@@ -3605,6 +3631,7 @@ function ToolsSection({
                   : "The agent drives Chrome: it reads pages, clicks, types, and checks the console, network and performance. Running JavaScript in pages and uploading files are off."}
             </p>
           </section>
+          <LocalLinksSection />
           <section className="settings-pane__tool-group">
             <div className="settings-pane__tool-group-head">
               <h2>Memory</h2>

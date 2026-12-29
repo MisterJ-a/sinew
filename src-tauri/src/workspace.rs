@@ -843,6 +843,9 @@ pub(super) async fn update_skill_content_command(
 pub(super) async fn open_external_url_command(
     input: OpenExternalUrlInput,
 ) -> std::result::Result<(), String> {
+    if input.local_in_helium && open_local_url_in_helium(&input.url) {
+        return Ok(());
+    }
     open_external_url(&input.url).map_err(error_to_string)
 }
 
